@@ -1,0 +1,27 @@
+window: {start: 2026-12-15, end: 2026-12-24}   # local exchange dates
+markets:
+  HK:
+    timezone: Asia/Hong_Kong
+    currency: HKD
+    stocks:
+      0700.HK: {name: Tencent, search: ["0700.HK", "00700", "$0700", "Tencent", "騰訊"]}
+      9988.HK: {name: Alibaba, search: ["9988.HK", "09988", "$9988", "Alibaba", "阿里巴巴", "阿里"]}
+      3690.HK: {name: Meituan, search: ["3690.HK", "03690", "$3690", "Meituan", "美團"]}
+      1810.HK: {name: Xiaomi, search: ["1810.HK", "01810", "$1810", "Xiaomi", "小米"]}
+      1211.HK: {name: BYD, search: ["1211.HK", "01211", "$1211", "BYD", "比亞迪"]}
+  KR:
+    timezone: Asia/Seoul
+    currency: KRW
+    stocks:
+      005930.KS: {name: Samsung Electronics, search: ["005930", "Samsung Electronics", "삼성전자", "삼전"]}
+      000660.KS: {name: SK Hynix, search: ["000660", "SK Hynix", "SK하이닉스", "하이닉스"]}
+      035420.KS: {name: NAVER, search: ["035420", "NAVER", "네이버"]}
+      005380.KS: {name: Hyundai Motor, search: ["005380", "Hyundai Motor", "현대차", "현대자동차"]}
+      035720.KS: {name: Kakao, search: ["035720", "Kakao", "카카오"]}
+apify_caps_usd: {source_tests: 0.40, lihkg: 1.20, second_hk: 0.65, korea: 1.15, reviewer_live: 1.20, contingency: 0.40}
+model:            # fixed before any M2-M4 result is viewed
+  price_history_years: 2
+  train_only_sessions: 250
+  ridge_alpha: 1.0
+  volatility_sessions: 20
+  adjustment_cap_of_volatility: 0.25
