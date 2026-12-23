@@ -56,19 +56,30 @@ def export_demo(root):
 
 
 def resume_day(raw, config, tickers, end):
-    """First day that still needs news: the day after the last one collected after it had ended."""
+    """First day that still needs news: an earlier day with a failed query, else the day after the last
+    one collected after it had ended."""
     zones = {t: ZoneInfo(m["timezone"]) for m in config["markets"].values() for t in m["stocks"]}
-    done = {}
+    done, failed = {}, {}
     for path in raw.glob("exa_*.runs.jsonl"):
         stamp = datetime.strptime(path.name.split("_")[1].split(".")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        answered = {}
         for run in read_jsonl(path):
-            day = date.fromisoformat(run["day"])
+            key = run["ticker"], date.fromisoformat(run["day"])
+            answered[key] = answered.get(key, True) and run["status"] == "ok"
+        for (ticker, day), ok in answered.items():
             next_day = day + timedelta(days=1)
-            if (run["status"] == "ok" and run["ticker"] in zones
-                    and stamp >= datetime(next_day.year, next_day.month, next_day.day, tzinfo=zones[run["ticker"]])):
-                done[run["ticker"]] = max(day, done.get(run["ticker"], day))
+            if not ok:
+                failed.setdefault(ticker, set()).add(day)
+            elif ticker in zones and stamp >= datetime(next_day.year, next_day.month, next_day.day,
+                                                       tzinfo=zones[ticker]):
+                done.setdefault(ticker, set()).add(day)
     # shortcut: with nothing saved, only the last 3 days are collected, so a fresh key spends little
-    return min(done.get(t, end - timedelta(days=4)) for t in tickers) + timedelta(days=1)
+    def first(ticker):
+        complete = done.get(ticker, set())
+        missing = failed.get(ticker, set()) - complete
+        return min(missing) if missing else max(complete, default=end - timedelta(days=4)) + timedelta(days=1)
+
+    return min(first(t) for t in tickers)
 
 
 def collect_news(root, config, tickers, now, log, collector):
@@ -105,7 +116,8 @@ def keep_quoted(data, saved):
     if "source" not in saved:
         return
     for _, row in saved[saved["source"] == "yahoo_quote"].iterrows():
-        gap = (data["ticker"] == row["ticker"]) & (data["date"] == row["date"]) & data["close"].isna()
+        unconfirmed = data["close"].isna() | (data["volume"] == 0 if "volume" in data else False)
+        gap = (data["ticker"] == row["ticker"]) & (data["date"] == row["date"]) & unconfirmed
         if not gap.any():
             continue
         earlier = data[(data["ticker"] == row["ticker"]) & (data["date"] < row["date"])].dropna(subset=["close"])
@@ -334,7 +346,9 @@ def publish(root, result, now, log):
             step(log, "publish", "refused", f"{path.name} already exists")
         else:
             with path.open("x", encoding="utf-8") as out:
-                json.dump({"published_utc": now.isoformat(timespec="seconds"), "forecasts": rows}, out, indent=1)
+                gaps = [f"{s['step']}: {s['reason']}" for s in log if s["status"] == "gap"]
+                json.dump({"published_utc": now.isoformat(timespec="seconds"), "gaps": gaps, "forecasts": rows},
+                          out, indent=1)
             step(log, "publish", "ok", f"wrote {path.name}; commit and push it")
 
 
@@ -384,6 +398,9 @@ def score(root, config, now, fetcher=prices.fetch):
     log = []
     data = fetch_prices(root, config, now, log, fetcher)
     closes = {(t, str(d)): c for t, d, c in zip(data["ticker"], data["date"], data["close"]) if pd.notna(c)}
+    out = root / "results/scores.json"
+    old = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
+    scored = {(r["ticker"], r["target"]): r for r in old if r["status"] == "scored"}
     rows = []
     for path in sorted((root / "forecasts").glob("*.json")):
         for f in json.loads(path.read_text(encoding="utf-8"))["forecasts"]:
@@ -397,8 +414,8 @@ def score(root, config, now, fetcher=prices.fetch):
                            m0_error_bp=round(float(abs(np.log(actual / base)) * 1e4), 1))
                 if f.get("adjusted_close") is not None:
                     row["adjusted_error_bp"] = round(float(abs(np.log(actual / f["adjusted_close"])) * 1e4), 1)
-            rows.append(row)
-    out = root / "results/scores.json"
+            # a later price outage must not undo a score already taken
+            rows.append(scored.get((f["ticker"], f["target"]), row) if row["status"] == "pending" else row)
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
     done = sum(r["status"] == "scored" for r in rows)

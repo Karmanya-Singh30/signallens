@@ -204,7 +204,8 @@ def _model_row(metric, same):
     if metric["model"] in same:
         name += f" (same as {same[metric['model']]}, no social source)"
     hits = "no call" if metric["hits"] is None else f"{metric['hits']} of {metric['rows']}"
-    return f"<tr>{_cells([name, format(metric['mae_bp'], '.1f'), hits, f"{metric['always_up_hits']} / {metric['always_down_hits']}", metric['rows'], metric['days']])}</tr>"
+    always = f"{metric['always_up_hits']} / {metric['always_down_hits']}"
+    return f"<tr>{_cells([name, format(metric['mae_bp'], '.1f'), hits, always, metric['rows'], metric['days']])}</tr>"
 
 
 def _models(comparison):
@@ -231,7 +232,12 @@ def _tail(result):
              else "Spending record not available in this copy of the data.")
     steps = [f"<tr>{_cells([escape(r['step']), escape(r['status']), format(r['cost_usd'], '.3f')])}"
              f'<td class="text">{escape(r["reason"])}</td></tr>' for r in result["steps"]]
-    limits = ["No social source passed the terms check, so the value of social posts cannot be tested.",
+    limits = ["Social posts are not used, so their value cannot be tested: the planned stock boards do not allow "
+              "collection without permission, and the one usable source found (Bluesky) looked thin and has no "
+              "explicit licence for machine learning.",
+              "News counts are a sample, not a total: each search returns at most 10 results.",
+              "Sentiment labels come from a small local model (qwen2.5:3b). On 30 items it matched 17 reference "
+              "labels made by an AI, not by a person.",
               "News was collected after the fact, so what was findable then may differ. This also applies to the "
               "sentiment test and to the days the news correction learned from.",
               "The news correction learns from very few past days of news and often hits its size limit "

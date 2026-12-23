@@ -47,6 +47,15 @@ def test_quote_fills_only_a_close_of_that_session(stamp, filled):
     assert (out["close"].iloc[0] == 360.6) is filled
 
 
+def test_quote_confirms_a_zero_volume_close():
+    df = pd.DataFrame({"date": [date(2026, 12, 23)], "close": [360.0], "adj_close": [360.0],
+                       "missing": [False], "source": ["yahoo_daily"]})
+    quote = {"regularMarketPrice": 360.6, "regularMarketTime": "2026-12-23 16:08:00+08:00"}
+    out = prices.confirm_last(df, "0700.HK", quote)
+    assert out["close"].iloc[0] == 360.6 and out["source"].iloc[0] == "yahoo_quote"
+    assert prices.confirm_last(df, "0700.HK", {})["close"].iloc[0] == 360.0
+
+
 def test_unfinished_bar_is_dropped():
     out = prices.clean(raw([("2026-12-22", 100.0), ("2026-12-23", 101.0)]), "0700.HK", utc(2026, 12, 23, 7, 59))
     assert list(out["date"]) == [date(2026, 12, 22)]

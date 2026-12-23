@@ -60,7 +60,9 @@ def available_utc(item):
         if later <= local:
             return published
         return datetime.combine(later + timedelta(days=1), time(), timezone.utc)
-    day = max([published.date(), *_url_dates(item["url"]), *_text_dates(item)])
+    # an eight-digit ID can parse as a far-off date, which overflows the calendar later
+    in_url = [d for d in _url_dates(item["url"]) if d.year <= published.year + 1]
+    day = max([published.date(), *in_url, *_text_dates(item)])
     return datetime.combine(day + timedelta(days=1), time(), timezone.utc)
 
 

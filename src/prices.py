@@ -42,6 +42,17 @@ def fill_from_quote(df, ticker, meta):
     return df
 
 
+def confirm_last(df, ticker, meta):
+    """Fill a missing newest close, or confirm a zero-volume one (HK half-day), from the quote."""
+    trial = df.copy()
+    last = trial.index[-1]
+    trial.loc[last, ["close", "adj_close"]] = np.nan
+    trial.loc[last, "missing"] = True
+    trial = fill_from_quote(trial, ticker, meta)
+    # shortcut: with no usable quote the flat bar stays as source yahoo_daily; check it before freezing
+    return df if trial.at[last, "missing"] else trial
+
+
 def fetch(tickers, years, now):
     frames = []
     for ticker in tickers:
@@ -49,8 +60,8 @@ def fetch(tickers, years, now):
                           progress=False, multi_level_index=False)
         df = clean(raw, ticker, now)
         df["source"] = "yahoo_daily"
-        if df["missing"].iloc[-1]:
-            df = fill_from_quote(df, ticker, yf.Ticker(ticker).get_history_metadata())
+        if df["missing"].iloc[-1] or df["volume"].iloc[-1] == 0:
+            df = confirm_last(df, ticker, yf.Ticker(ticker).get_history_metadata())
         frames.append(df)
     return pd.concat(frames, ignore_index=True)
 

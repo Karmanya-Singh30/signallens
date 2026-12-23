@@ -67,12 +67,20 @@ def collect(config, key, raw_dir, start, end, post=requests.post, now=None, slee
                                 "contents": {"text": {"maxCharacters": exa["text_chars"]}}}
                         run = {"ticker": ticker, "day": day.isoformat(), "query": query,
                                "status": "not_reached", "returned": 0, "kept": 0, "sampled": False, "cost_usd": estimate}
+                        lost = 0
                         try:
-                            for attempt in (1, 2):
-                                r = post(URL, headers={"x-api-key": key}, json=body, timeout=60)
-                                if r.status_code != 429:
-                                    break
-                                sleep(2)
+                            for attempt in (1, 2):   # one retry: rate limit, server error or dropped connection
+                                try:
+                                    r = post(URL, headers={"x-api-key": key}, json=body, timeout=60)
+                                except (requests.Timeout, requests.ConnectionError):
+                                    if attempt == 2:
+                                        raise
+                                    lost = estimate   # the lost request may still have been billed
+                                else:
+                                    if r.status_code != 429 and r.status_code < 500:
+                                        break
+                                if attempt == 1:
+                                    sleep(2)
                             if r.status_code in (401, 402, 403):  # bad key or no credit: never carry on
                                 raise SystemExit(f"Exa refused the request ({r.status_code}); stopping")
                             if r.status_code != 200:
@@ -98,6 +106,7 @@ def collect(config, key, raw_dir, start, end, post=requests.post, now=None, slee
                                         "query_day": day.isoformat()}, ensure_ascii=False) + "\n")
                         except (requests.RequestException, ValueError, KeyError) as error:
                             run["error"] = type(error).__name__
+                        run["cost_usd"] += lost
                         total += run["cost_usd"]
                         runs.write(json.dumps(run, ensure_ascii=False) + "\n")
                         runs.flush()

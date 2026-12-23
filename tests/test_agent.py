@@ -126,6 +126,13 @@ def test_publish_refuses_while_any_stock_is_pending(tmp_path):
     assert any(s["step"] == "publish" and "0700.HK" in s["reason"] for s in result["steps"])
 
 
+def test_a_failed_query_is_bought_again(tmp_path):
+    rows = [("2026-12-20", "ok"), ("2026-12-21", "ok"), ("2026-12-21", "not_reached"), ("2026-12-22", "ok")]
+    (tmp_path / "exa_20261224T100000Z.runs.jsonl").write_text("".join(
+        json.dumps({"ticker": "0700.HK", "day": d, "status": s}) + "\n" for d, s in rows))
+    assert agent.resume_day(tmp_path, CONFIG, ["0700.HK"], date(2026, 12, 24)) == date(2026, 12, 21)
+
+
 def test_news_is_only_bought_up_to_the_latest_close(tmp_path):
     (tmp_path / ".env").write_text("EXA_API_KEY=x\n")
     raw = tmp_path / "data/raw"
@@ -158,6 +165,8 @@ def test_score_reads_published_forecasts_and_never_edits_them(tmp_path):
     assert rows[0]["status"] == "scored" and rows[0]["error_bp"] == 0.0 and rows[0]["direction_hit"]
     assert rows[0]["adjusted_error_bp"] == 0.0
     assert rows[1]["status"] == "pending" and rows[1]["actual_close"] is None
+    data["close"] = None
+    assert agent.score(tmp_path, CONFIG, NOW, fetcher=lambda *a: data)[0]["status"] == "scored"
     assert path.read_text() == before
 
 

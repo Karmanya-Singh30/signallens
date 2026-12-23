@@ -32,6 +32,11 @@ def test_items_after_24_dec_close_do_not_feed_28_dec():
     assert next_session("0700.HK", window_session("0700.HK", close.replace(second=1))) == date(2026, 12, 29)
 
 
+def test_url_date_after_collection_is_ignored():
+    one = {**item("https://x.com/a/99991231", precision="date"), "collected_utc": "2026-12-23T20:00:00+00:00"}
+    assert available_utc(one).date() == date(2026, 12, 23)
+
+
 def test_date_only_is_next_midnight_and_url_date_can_push_later():
     def got(url):
         return available_utc(item(url, precision="date"))
