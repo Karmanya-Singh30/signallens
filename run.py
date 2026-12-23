@@ -1,45 +1,42 @@
-"""python run.py             ->  reports/rough.html (one stock per market)
-python run.py --validate  ->  model errors and row counts
+"""python run.py                  same as --demo
+python run.py --demo           report from saved data in data/demo; no keys, no network
+python run.py --validate       model errors and row counts
+python run.py --live [--small] refresh news, prices and sentiment, then report (--small: one stock per market)
+python run.py --live --publish also freeze the forecasts in forecasts/
+python run.py --score          compare frozen forecasts with actual closes
+python run.py --export-demo    rebuild data/demo from data/raw
 
-Both need `python -m src.clean` first; --validate also needs `python -m src.sentiment`.
+Reports go to reports/index.html and reports/report.json.
 """
 import argparse
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
 import yaml
 
-from src import model, prices, report
+from src import agent, model, prices
 
-STOCKS = ["0700.HK", "005930.KS"]
-
-
-def load_prices(config, now):
-    """All stocks, saved on first use so a rerun gives the same numbers."""
-    path = Path("data/raw/prices.csv")
-    if path.exists():
-        saved = pd.read_csv(path)
-        saved["date"] = pd.to_datetime(saved["date"]).dt.date
-        return saved
-    tickers = [t for m in config["markets"].values() for t in m["stocks"]]
-    data = prices.fetch(tickers, config["model"]["price_history_years"], now)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data.to_csv(path, index=False)
-    return data
+ROOT = Path(__file__).resolve().parent
 
 
-def validate(config, now):
+def validate(config, now, root=ROOT):
     settings = config["model"]
-    scored = [json.loads(line) for line in
-              Path("data/raw/clean/scored.jsonl").read_text(encoding="utf-8").splitlines()]
-    data = model.frame(load_prices(config, now), settings["volatility_sessions"])
+    raw, demo = root / "data/raw", root / "data/demo"
+    if (raw / "clean/scored.jsonl").exists():
+        scored = agent.read_jsonl(raw / "clean/scored.jsonl")
+        if not (raw / "prices.csv").exists():   # saved on first use so a rerun gives the same numbers
+            data = prices.fetch(agent.tickers_of(config), settings["price_history_years"], now)
+            data.to_csv(raw / "prices.csv", index=False)
+        data = agent.read_prices(raw / "prices.csv")
+    else:
+        scored = agent.read_jsonl(demo / "scored.jsonl")
+        data = agent.read_prices(demo / "prices.csv")
+    data = model.frame(data, settings["volatility_sessions"])
     data = model.walk_forward(data, settings["ridge_alpha"], settings["train_only_sessions"])
     data = model.corrections(model.add_sentiment(data, scored), settings["ridge_alpha"],
                              settings["adjustment_cap_of_volatility"])
     done = data.dropna(subset=["m1", "y"])
-    out = Path("results/walk_forward.csv")
+    out = root / "results/walk_forward.csv"
     out.parent.mkdir(exist_ok=True)
     done.to_csv(out, index=False)
 
@@ -69,25 +66,23 @@ def show(m):
 
 
 def main():
-    args = argparse.ArgumentParser()
-    args.add_argument("--validate", action="store_true")
-    args = args.parse_args()
-    config = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    for flag in ("--demo", "--validate", "--live", "--score", "--export-demo"):
+        mode.add_argument(flag, action="store_true")
+    parser.add_argument("--small", action="store_true")
+    parser.add_argument("--publish", action="store_true")
+    args = parser.parse_args()
+    config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     now = datetime.now(timezone.utc)
     if args.validate:
         validate(config, now)
-        return
-    data = prices.fetch(STOCKS, config["model"]["price_history_years"], now)
-    items = [json.loads(line) for line in Path("data/raw/clean/posts.jsonl").read_text(encoding="utf-8").splitlines()]
-    sections = []
-    for market in config["markets"].values():
-        for ticker, stock in market["stocks"].items():
-            if ticker in STOCKS:
-                sections.append(report.stock_section(ticker, stock["name"], market["currency"], data, items))
-    out = Path("reports/rough.html")
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(report.page(sections, now.isoformat(timespec="minutes")), encoding="utf-8")
-    print(out)
+    elif args.score:
+        agent.score(ROOT, config, now)
+    elif args.export_demo:
+        print(f"data/demo: {agent.export_demo(ROOT)} labelled items")
+    else:
+        agent.run(ROOT, config, "live" if args.live else "demo", now, args.small, args.publish)
 
 
 if __name__ == "__main__":

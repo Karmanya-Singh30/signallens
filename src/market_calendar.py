@@ -27,5 +27,9 @@ def close_utc(ticker, session):
     return _calendar(exchange_for(ticker)).session_close(str(session)).to_pydatetime()
 
 
+def open_utc(ticker, session):
+    return _calendar(exchange_for(ticker)).session_open(str(session)).to_pydatetime()
+
+
 def next_session(ticker, session):
     return _calendar(exchange_for(ticker)).next_session(str(session)).date()

@@ -5,4 +5,4 @@ __pycache__/
 data/raw/
 data/labels/*_private*
 reports/
-results/
+results/walk_forward.csv

@@ -1,0 +1,303 @@
+"""The controller: collect, clean, score, predict, explain, report.
+
+It picks the next step from what is available and logs each step's status, cost and reason.
+A missing key, network or local model never stops a run: it falls back to saved data and says so.
+Reasons hold error type names only, never response bodies or keys.
+"""
+import json
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import requests
+
+from src import clean, collect, market_calendar as mc, model, prices, report, sentiment
+
+SMALL = ["0700.HK", "005930.KS"]   # one stock per market
+DEMO_FIELDS = ("ticker", "url", "platform", "available_utc", "window_session", "label")
+
+
+def read_jsonl(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def write_jsonl(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+
+
+def read_prices(path):
+    saved = pd.read_csv(path)
+    saved["date"] = pd.to_datetime(saved["date"]).dt.date
+    return saved
+
+
+def tickers_of(config):
+    return [t for m in config["markets"].values() for t in m["stocks"]]
+
+
+def step(log, name, status, reason="", cost=0.0):
+    log.append({"step": name, "status": status, "cost_usd": round(cost, 3), "reason": reason})
+    print(f"[{name}] {status} {reason}".rstrip() + (f" ({cost:.3f} USD)" if cost else ""))
+
+
+def export_demo(root):
+    """Saved data a fresh clone can run from: prices and labels, no article text, titles or authors."""
+    raw, demo = root / "data/raw", root / "data/demo"
+    posts, scored = read_jsonl(raw / "clean/posts.jsonl"), read_jsonl(raw / "clean/scored.jsonl")
+    if len(scored) < len(posts):
+        raise SystemExit(f"only {len(scored)} of {len(posts)} items are labelled; run `python -m src.sentiment` first")
+    write_jsonl(demo / "scored.jsonl", [{k: r.get(k) for k in DEMO_FIELDS} for r in scored])
+    read_prices(raw / "prices.csv").to_csv(demo / "prices.csv", index=False)
+    return len(scored)
+
+
+def resume_day(raw, config, tickers, end):
+    """First day that still needs news: the day after the last one collected after it had ended."""
+    zones = {t: ZoneInfo(m["timezone"]) for m in config["markets"].values() for t in m["stocks"]}
+    done = {}
+    for path in raw.glob("exa_*.runs.jsonl"):
+        stamp = datetime.strptime(path.name.split("_")[1].split(".")[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        for run in read_jsonl(path):
+            day = date.fromisoformat(run["day"])
+            next_day = day + timedelta(days=1)
+            if (run["status"] == "ok" and run["ticker"] in zones
+                    and stamp >= datetime(next_day.year, next_day.month, next_day.day, tzinfo=zones[run["ticker"]])):
+                done[run["ticker"]] = max(day, done.get(run["ticker"], day))
+    # shortcut: with nothing saved, only the last 3 days are collected, so a fresh key spends little
+    return min(done.get(t, end - timedelta(days=4)) for t in tickers) + timedelta(days=1)
+
+
+def collect_news(root, config, tickers, now, log, collector):
+    raw = root / "data/raw"
+    env = root / ".env"
+    lines = env.read_text(encoding="utf-8-sig").splitlines() if env.exists() else []
+    key = next((line.split("=", 1)[1].strip() for line in lines if line.startswith("EXA_API_KEY=")), "")
+    if not key:
+        return step(log, "collect", "skipped", "no EXA_API_KEY in .env; using saved data")
+    end = now.astimezone(ZoneInfo("Asia/Hong_Kong")).date()
+    start = resume_day(raw, config, tickers, end)
+    if start > end:
+        return step(log, "collect", "skipped", "saved news is already current")
+    markets = {code: {**m, "stocks": {t: s for t, s in m["stocks"].items() if t in tickers}}
+               for code, m in config["markets"].items()}
+    before = collect.spent(raw)
+    status, reason = "ok", f"{start} to {end}"
+    try:
+        _, runs = collector({**config, "markets": markets}, key, raw, start, end)
+        missed = sum(r["status"] != "ok" for r in read_jsonl(runs))
+        if missed:
+            status, reason = "gap", f"{reason}: {missed} requests failed"
+    except SystemExit as error:   # spending cap or refused key: our own message, safe to show
+        status, reason = "gap", f"{error}; continuing on saved data"
+    except Exception as error:
+        status, reason = "gap", f"{type(error).__name__}; continuing on saved data"
+    step(log, "collect", status, reason, collect.spent(raw) - before)
+
+
+def fetch_prices(root, config, now, log, fetcher):
+    """All stocks, even for a small run: the market-wide feature needs every one of them."""
+    path = root / "data/raw/prices.csv"
+    try:
+        data = fetcher(tickers_of(config), config["model"]["price_history_years"], now)
+    except Exception as error:
+        saved = path if path.exists() else root / "data/demo/prices.csv"
+        step(log, "prices", "gap", f"{type(error).__name__}; using saved prices")
+        return read_prices(saved)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data.to_csv(path, index=False)
+    step(log, "prices", "ok", f"up to {data['date'].max()}")
+    return data
+
+
+def clean_and_score(root, config, log, ask):
+    """Clean saved raw items and label new ones. Returns (cleaned items, labelled rows)."""
+    raw = root / "data/raw"
+    saved = {(r["ticker"], r["url"]): r for r in read_jsonl(root / "data/demo/scored.jsonl")}
+    items = [item for path in sorted(raw.glob("*.posts.jsonl")) for item in read_jsonl(path)]
+    if not items:
+        step(log, "clean", "skipped", "no raw items")
+        saved.update({(r["ticker"], r["url"]): r for r in read_jsonl(raw / "clean/scored.jsonl")})
+        return [], list(saved.values())
+    names = {t: s["name"] for m in config["markets"].values() for t, s in m["stocks"].items()}
+    terms = {t: s["search"] for m in config["markets"].values() for t, s in m["stocks"].items()}
+    kept, removed = clean.clean(items, terms, config["alert_patterns"], config["boilerplate_patterns"])
+    write_jsonl(raw / "clean/posts.jsonl", kept)
+    write_jsonl(raw / "clean/removed.jsonl", removed)
+    step(log, "clean", "ok", f"{len(kept)} kept, {len(removed)} removed")
+
+    name, cache = config["sentiment"]["model"], raw / "clean/sentiment_cache.jsonl"
+    try:
+        rows = sentiment.label_items(kept, name, names, cache, ask=ask)
+        step(log, "score", "ok", f"{len(rows)} items labelled")
+    except (requests.RequestException, ValueError, KeyError) as error:
+        done = {key for key, _ in read_jsonl(cache)}
+        rows = sentiment.label_items([i for i in kept if sentiment.cache_key(name, i) in done], name, names, cache)
+        step(log, "score", "gap", f"{type(error).__name__}: local model unavailable; "
+                                  f"{len(kept) - len(rows)} items have no sentiment")
+    keep = {(i["ticker"], i["url"]) for i in kept}
+    for r in removed:   # an item the cleaner now rejects must not come back from the saved demo labels
+        if (r["ticker"], r["url"]) not in keep:
+            saved.pop((r["ticker"], r["url"]), None)
+    saved.update({(r["ticker"], r["url"]): r for r in rows})
+    write_jsonl(raw / "clean/scored.jsonl", saved.values())
+    return kept, list(saved.values())
+
+
+def _model_used(row):
+    """Return (column, label) for the forecast that the inputs of this row support."""
+    if pd.notna(row["social_score"]) and row["m4"] != row["m1"]:
+        return "m4", "M4 (price, news and social)"
+    if pd.notna(row["news_score"]) and row["m4"] != row["m1"]:
+        return "m4", "M4 (price and news; no social source)"
+    why = "no news sentiment in the window" if pd.isna(row["news_score"]) else "too few past news days to correct"
+    return "m1", f"M1 (price only: {why})"
+
+
+def predict(data, scored, config, tickers):
+    """One forecast per ticker, for the session after its latest finished one."""
+    settings = config["model"]
+    table = model.frame(data, settings["volatility_sessions"])
+    table = model.walk_forward(table, settings["ridge_alpha"], settings["train_only_sessions"])
+    table = model.corrections(model.add_sentiment(table, scored), settings["ridge_alpha"],
+                              settings["adjustment_cap_of_volatility"])
+    out = {}
+    for ticker in tickers:
+        row = table[table["ticker"] == ticker].sort_values("origin").iloc[-1]
+        entry = {"origin": str(row["origin"]), "target": str(row["target"]), "status": "pending",
+                 "reason": None, "model": None, "base_close": None, "predicted_close": None,
+                 "change_pct": None, "news_score": None}
+        if pd.isna(row["close"]):
+            entry["reason"] = f"no close yet from the price source for {row['origin']}"
+        elif pd.isna(row["m1"]):
+            entry["reason"] = "not enough price history"
+        else:
+            column, label = _model_used(row)
+            entry.update(status="ready", model=label, base_close=round(float(row["close"]), 2),
+                         predicted_close=round(float(row["close"] * np.exp(row[column])), 2),
+                         change_pct=round(float(np.expm1(row[column]) * 100), 3))
+        if pd.notna(row["news_score"]):
+            entry["news_score"] = round(float(row["news_score"]), 3)
+        out[ticker] = entry
+    return out
+
+
+def explain(entry, in_window):
+    """Fixed template, so every number in the text comes from the data."""
+    if entry["status"] != "ready":
+        return f"Forecast pending: {entry['reason']}."
+    tone = ("no news sentiment" if entry["news_score"] is None
+            else f"news sentiment {entry['news_score']:+.2f} on a -1 to +1 scale")
+    return (f"{entry['model']} puts the {entry['target']} close {entry['change_pct']:+.2f}% from the "
+            f"{entry['origin']} close. {in_window} news items in the window, {tone}. "
+            "This is a model estimate, not a reason to trade.")
+
+
+def build_report(data, scored, posts, config, tickers, forecasts, log, now, source):
+    items = {(r["ticker"], r["url"]): r for r in scored}
+    for post in posts:   # titles and unlabelled items come from the cleaned posts
+        key = (post["ticker"], post["url"])
+        items[key] = {**items.get(key, {}), **{k: post.get(k) for k in ("ticker", "url", "title",
+                                                                       "available_utc", "window_session")}}
+    stocks = []
+    for market in config["markets"].values():
+        for ticker, stock in market["stocks"].items():
+            if ticker not in tickers:
+                continue
+            have = data[(data["ticker"] == ticker) & ~data["missing"]].sort_values("date")
+            mine = sorted((i for i in items.values() if i["ticker"] == ticker),
+                          key=lambda i: i.get("available_utc") or "", reverse=True)
+            entry = forecasts[ticker]
+            in_window = sum(i.get("window_session") == entry["origin"] for i in mine)
+            stocks.append({"ticker": ticker, "name": stock["name"], "currency": market["currency"], **entry,
+                           "last_date": str(have["date"].iloc[-1]),
+                           "last_close": round(float(have["close"].iloc[-1]), 2),
+                           "closes": [round(float(c), 2) for c in have["close"].tail(60)],
+                           "news_total": len(mine), "news_in_window": in_window,
+                           "explanation": explain(entry, in_window),
+                           "links": [{k: i.get(k) for k in ("url", "title", "available_utc")} for i in mine[:15]]})
+    return {"generated": now.isoformat(timespec="minutes"), "data": source, "stocks": stocks, "steps": log}
+
+
+def write_report(root, result):
+    out = root / "reports"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "index.html").write_text(report.render(result), encoding="utf-8")
+
+
+def publish(root, result, now, log):
+    """Freeze one file per target date. Published files are never overwritten."""
+    by_target = {}
+    for s in result["stocks"]:
+        by_target.setdefault(s["target"], []).append(
+            {k: s[k] for k in ("ticker", "origin", "target", "status", "reason", "model",
+                               "base_close", "predicted_close", "change_pct")})
+    folder = root / "forecasts"
+    folder.mkdir(exist_ok=True)
+    for target, rows in sorted(by_target.items()):
+        opened = [r["ticker"] for r in rows if mc.open_utc(r["ticker"], target) <= now]
+        path = folder / f"{target}.json"
+        if opened:
+            step(log, "publish", "refused", f"{target} has already opened")
+        elif path.exists():
+            step(log, "publish", "refused", f"{path.name} already exists")
+        else:
+            with path.open("x", encoding="utf-8") as out:
+                json.dump({"published_utc": now.isoformat(timespec="seconds"), "forecasts": rows}, out, indent=1)
+            step(log, "publish", "ok", f"wrote {path.name}; commit and push it")
+
+
+def run(root, config, mode, now, small=False, publishing=False,
+        collector=collect.collect, fetcher=prices.fetch, ask=sentiment.ask):
+    """mode "demo" uses data/demo only and never the network; "live" refreshes everything."""
+    if publishing and (mode != "live" or small):
+        raise SystemExit("--publish needs a full --live run")
+    log, tickers = [], SMALL if small else tickers_of(config)
+    if mode == "demo":
+        demo = root / "data/demo"
+        if not (demo / "prices.csv").exists():
+            raise SystemExit("no saved demo data in data/demo")
+        data, scored, posts = read_prices(demo / "prices.csv"), read_jsonl(demo / "scored.jsonl"), []
+        step(log, "collect", "skipped", "demo: saved data, no network")
+    else:
+        collect_news(root, config, tickers, now, log, collector)
+        data = fetch_prices(root, config, now, log, fetcher)
+        posts, scored = clean_and_score(root, config, log, ask)
+    forecasts = predict(data, scored, config, tickers)
+    pending = sum(f["status"] != "ready" for f in forecasts.values())
+    step(log, "predict", "gap" if pending else "ok", f"{len(forecasts) - pending} ready, {pending} pending")
+    result = build_report(data, scored, posts, config, tickers, forecasts, log, now, mode)
+    step(log, "explain", "ok", "template text only")
+    if publishing:
+        publish(root, result, now, log)
+    step(log, "report", "ok", "reports/index.html and reports/report.json")
+    write_report(root, result)
+    return result
+
+
+def score(root, config, now, fetcher=prices.fetch):
+    """Compare published forecasts with actual closes. Reads forecasts/, never writes there."""
+    log = []
+    data = fetch_prices(root, config, now, log, fetcher)
+    closes = {(t, str(d)): c for t, d, c in zip(data["ticker"], data["date"], data["close"]) if pd.notna(c)}
+    rows = []
+    for path in sorted((root / "forecasts").glob("*.json")):
+        for f in json.loads(path.read_text(encoding="utf-8"))["forecasts"]:
+            actual = closes.get((f["ticker"], f["target"]))
+            row = {**f, "status": "pending", "actual_close": None, "error_bp": None, "direction_hit": None}
+            if f["status"] == "ready" and actual is not None:
+                base, predicted = f["base_close"], f["predicted_close"]
+                row.update(status="scored", actual_close=round(float(actual), 2),
+                           error_bp=round(float(abs(np.log(actual / predicted)) * 1e4), 1),
+                           direction_hit=bool(np.sign(predicted - base) == np.sign(actual - base)))
+            rows.append(row)
+    out = root / "results/scores.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    done = sum(r["status"] == "scored" for r in rows)
+    step(log, "score forecasts", "ok", f"{done} scored, {len(rows) - done} pending, in results/scores.json")
+    return rows
