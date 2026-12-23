@@ -34,31 +34,27 @@ def validate(config, now, root=ROOT):
     else:
         scored = agent.read_jsonl(demo / "scored.jsonl")
         data = agent.read_prices(demo / "prices.csv")
-    data = model.frame(data, settings["volatility_sessions"])
-    data = model.walk_forward(data, settings["ridge_alpha"], settings["train_only_sessions"])
-    data = model.corrections(model.add_sentiment(data, scored), settings["ridge_alpha"],
-                             settings["adjustment_cap_of_volatility"])
+    data = agent.forecast_table(data, scored, config)
     done = data.dropna(subset=["m1", "y"])
     out = root / "results/walk_forward.csv"
     out.parent.mkdir(exist_ok=True)
     done.to_csv(out, index=False)
 
     print("PROVISIONAL until the final data pull and freeze.")
-    for exchange, rows in done.groupby("exchange"):
-        low, high = model.day_interval(rows, "m1")
-        print(f"\n{exchange} long test, {rows['target'].min()} to {rows['target'].max()}")
-        for name in ("m0", "m1"):
-            print("  ", show(model.metrics(rows, name)))
+    for exchange, part in model.compare(data, settings["sentiment_test_from"]).items():
+        low, high = part["interval"]
+        print(f"\n{exchange} long test, {part['from']} to {part['to']}")
+        for m in part["long"]:
+            print("  ", show(m))
         print(f"   M1 minus M0 error, 95% by day: {low:+.1f} to {high:+.1f} bp")
-        recent = rows[rows["target"] >= settings["sentiment_test_from"]]
-        if recent.empty:
+        if not part["recent"]:
             print("   sentiment test: no rows yet")
             continue
-        print(f"{exchange} sentiment test (exploratory): {len(recent)} rows, "
-              f"with news {recent['news_score'].notna().sum()}, with social {recent['social_score'].notna().sum()}")
-        for name in ("m0", "m1", "m2", "m3", "m4"):
-            print("  ", show(model.metrics(recent, name)))
-        if recent["social_score"].isna().all():
+        print(f"{exchange} sentiment test (exploratory): {part['recent'][0]['rows']} rows, "
+              f"with news {part['recent_with_news']}, with social {part['recent_with_social']}")
+        for m in part["recent"]:
+            print("  ", show(m))
+        if not part["recent_with_social"]:
             print("   no social source: M2 equals M1 and M4 equals M3, so social value is not testable")
 
 

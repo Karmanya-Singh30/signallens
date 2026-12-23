@@ -50,6 +50,7 @@ def test_demo_runs_without_keys_or_network(tmp_path, monkeypatch):
     assert all(s["status"] == "ready" and s["target"] == "2026-12-24" for s in result["stocks"])
     first = result["stocks"][0]
     assert first["news_in_window"] == 1 and first["news_score"] == 1.0
+    assert all(len(s["links"]) == min(15, s["news_in_window"]) for s in result["stocks"])
     assert f"{first['change_pct']:+.2f}%" in first["explanation"]
     saved = json.loads((tmp_path / "reports/report.json").read_text(encoding="utf-8"))
     html = (tmp_path / "reports/index.html").read_text(encoding="utf-8")

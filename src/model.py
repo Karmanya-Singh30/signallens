@@ -111,6 +111,20 @@ def metrics(rows, model):
             "always_up_hits": int((rows["y"] > 0).sum())}
 
 
+def compare(table, recent_from):
+    """Per exchange: the long test (M0, M1) and the recent sentiment test (M0-M4) on rows with a known result."""
+    out = {}
+    for exchange, rows in table.dropna(subset=["m1", "y"]).groupby("exchange"):
+        recent = rows[rows["target"] >= recent_from]
+        out[exchange] = {
+            "from": str(rows["target"].min()), "to": str(rows["target"].max()),
+            "long": [metrics(rows, m) for m in ("m0", "m1")], "interval": list(day_interval(rows, "m1")),
+            "recent": [metrics(recent, m) for m in ("m0", "m1", "m2", "m3", "m4")] if len(recent) else [],
+            "recent_with_news": int(recent["news_score"].notna().sum()),
+            "recent_with_social": int(recent["social_score"].notna().sum())}
+    return out
+
+
 def day_interval(rows, model, baseline="m0", draws=2000, seed=7):
     """95% interval for MAE(model) - MAE(baseline) in bp, resampling whole days."""
     base = 0.0 if baseline == "m0" else rows[baseline]

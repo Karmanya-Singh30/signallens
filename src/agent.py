@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from src import clean, collect, market_calendar as mc, model, prices, report, sentiment
+from src import clean, collect, levels, market_calendar as mc, model, prices, report, sentiment
 
 SMALL = ["0700.HK", "005930.KS"]   # one stock per market
 DEMO_FIELDS = ("ticker", "url", "platform", "available_utc", "window_session", "label")
@@ -176,13 +176,17 @@ def _adjusted(row):
             else "too few past news days to correct"}
 
 
-def predict(data, scored, config, tickers):
-    """One forecast per ticker, for the session after its latest finished one."""
+def forecast_table(data, scored, config):
+    """Every stock-session row with the M1-M4 predictions."""
     settings = config["model"]
     table = model.frame(data, settings["volatility_sessions"])
     table = model.walk_forward(table, settings["ridge_alpha"], settings["train_only_sessions"])
-    table = model.corrections(model.add_sentiment(table, scored), settings["ridge_alpha"],
-                              settings["adjustment_cap_of_volatility"])
+    return model.corrections(model.add_sentiment(table, scored), settings["ridge_alpha"],
+                             settings["adjustment_cap_of_volatility"])
+
+
+def predict(table, tickers):
+    """One forecast per ticker, for the session after its latest finished one."""
     out = {}
     for ticker in tickers:
         row = table[table["ticker"] == ticker].sort_values("origin").iloc[-1]
@@ -225,12 +229,57 @@ def quoted(data, ticker, origin):
             if (used == "yahoo_quote").any() else "")
 
 
+def stock_extras(data, items, posts, ticker, origin, last_close):
+    """Chart levels, what social posters said, and how the news in the window splits by source."""
+    social = [p for p in posts if p["platform"] not in levels.NEWS_PLATFORMS]
+    chart = levels.chart_levels(data, ticker)
+    position = None
+    if social:
+        position = {"long": 0, "short": 0, "sold": 0, "unknown": 0}
+        for p in social:
+            if p["ticker"] == ticker:
+                position[levels.position(f"{p.get('title') or ''}\n{p.get('text') or ''}")] += 1
+    sources = {}
+    for i in items:
+        if i.get("window_session") == origin:
+            counts = sources.setdefault(i.get("platform") or "unknown",
+                                        {"items": 0, "bullish": 0, "neutral": 0, "bearish": 0})
+            counts["items"] += 1
+            if i.get("label") in counts:
+                counts[i["label"]] += 1
+    return {"support": chart and round(chart[0], 2), "resistance": chart and round(chart[1], 2),
+            "position": position, "sources": sources,
+            "stated_levels": levels.crowd_levels(social, ticker, last_close) if social else None,
+            "coverage": "social and news" if social else "news only; no social source"}
+
+
+def outcomes(root):
+    """Latest scored published forecast per ticker, from `--score`."""
+    path = root / "results/scores.json"
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return {r["ticker"]: r for r in sorted(rows, key=lambda r: r["target"]) if r["status"] == "scored"}
+
+
+def use_frozen(root, result, data):
+    """Where a forecast was already published for a target date, show that file's numbers, not a rerun's."""
+    for s in result["stocks"]:
+        path = root / "forecasts" / f"{s['target']}.json"
+        if not path.exists():
+            continue
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        row = next((r for r in saved["forecasts"] if r["ticker"] == s["ticker"]), None)
+        if row:
+            s.update(row, frozen=saved.get("published_utc"))
+            s["explanation"] = explain(s, s["news_in_window"]) + quoted(data, s["ticker"], s["origin"])
+
+
 def build_report(data, scored, posts, config, tickers, forecasts, log, now, source):
     items = {(r["ticker"], r["url"]): r for r in scored}
     for post in posts:   # titles and unlabelled items come from the cleaned posts
         key = (post["ticker"], post["url"])
         items[key] = {**items.get(key, {}), **{k: post.get(k) for k in ("ticker", "url", "title",
-                                                                       "available_utc", "window_session")}}
+                                                                       "available_utc", "window_session",
+                                                                       "platform")}}
     stocks = []
     for market in config["markets"].values():
         for ticker, stock in market["stocks"].items():
@@ -240,14 +289,18 @@ def build_report(data, scored, posts, config, tickers, forecasts, log, now, sour
             mine = sorted((i for i in items.values() if i["ticker"] == ticker),
                           key=lambda i: i.get("available_utc") or "", reverse=True)
             entry = forecasts[ticker]
-            in_window = sum(i.get("window_session") == entry["origin"] for i in mine)
+            used = [i for i in mine if i.get("window_session") == entry["origin"]]
+            in_window = len(used)
+            last_close = round(float(have["close"].iloc[-1]), 2)
             stocks.append({"ticker": ticker, "name": stock["name"], "currency": market["currency"], **entry,
+                           **stock_extras(data, mine, posts, ticker, entry["origin"], last_close),
+                           "frozen": None,
                            "last_date": str(have["date"].iloc[-1]),
-                           "last_close": round(float(have["close"].iloc[-1]), 2),
+                           "last_close": last_close,
                            "closes": [round(float(c), 2) for c in have["close"].tail(60)],
                            "news_total": len(mine), "news_in_window": in_window,
                            "explanation": explain(entry, in_window) + quoted(data, ticker, entry["origin"]),
-                           "links": [{k: i.get(k) for k in ("url", "title", "available_utc")} for i in mine[:15]]})
+                           "links": [{k: i.get(k) for k in ("url", "title", "available_utc")} for i in used[:15]]})
     return {"generated": now.isoformat(timespec="minutes"), "data": source, "stocks": stocks, "steps": log}
 
 
@@ -301,13 +354,26 @@ def run(root, config, mode, now, small=False, publishing=False,
         collect_news(root, config, tickers, now, log, collector)
         data = fetch_prices(root, config, now, log, fetcher)
         posts, scored = clean_and_score(root, config, log, ask)
-    forecasts = predict(data, scored, config, tickers)
+    table = forecast_table(data, scored, config)
+    forecasts = predict(table, tickers)
     pending = sum(f["status"] != "ready" for f in forecasts.values())
     step(log, "predict", "gap" if pending else "ok", f"{len(forecasts) - pending} ready, {pending} pending")
     result = build_report(data, scored, posts, config, tickers, forecasts, log, now, mode)
     step(log, "explain", "ok", "template text only")
+    raw = root / "data/raw"
+    days = {}
+    for item in scored:
+        key = ((item.get("available_utc") or "undated")[:10], item.get("platform") or "unknown")
+        days[key] = days.get(key, 0) + 1
+    result.update(
+        comparison=model.compare(table, config["model"]["sentiment_test_from"]),
+        coverage=[{"day": d, "source": s, "items": n} for (d, s), n in sorted(days.items())],
+        spend={"usd": round(collect.spent(raw), 3), "cap": config["exa"]["cap_usd"]}
+        if list(raw.glob("exa_*.runs.jsonl")) else None,
+        scores=outcomes(root))
     if publishing:
         publish(root, result, now, log)
+    use_frozen(root, result, data)
     step(log, "report", "ok", "reports/index.html and reports/report.json")
     write_report(root, result)
     return result
