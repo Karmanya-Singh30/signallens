@@ -56,6 +56,7 @@ def test_metrics_and_day_interval():
     rows = pd.DataFrame({"y": [0.01, -0.02, 0.01, 0.0], "m1": [0.01, -0.02, -0.01, 0.0], "target": [1, 1, 2, 2]})
     m = model.metrics(rows, "m1")
     assert (m["rows"], m["days"], m["hits"], m["always_up_hits"]) == (4, 2, 3, 2)
+    assert m["always_down_hits"] == 1
     assert np.isclose(m["mae_bp"], 50.0) and np.isclose(model.metrics(rows, "m0")["mae_bp"], 100.0)
     low, high = model.day_interval(rows, "m1")
     assert low <= -50.0 <= high

@@ -186,16 +186,29 @@ def _verdict(part):
             f"(average error {price['mae_bp']:.1f} against {last['mae_bp']:.1f} bp over {price['days']} days)")
 
 
+def _news_record(comparison):
+    """How the news-adjusted number has done so far, so it is never read as the better one."""
+    parts = []
+    for code, part in comparison.items():
+        by_model = {m["model"]: m for m in part["recent"]}
+        if "m4" in by_model:
+            days = by_model["m4"]["days"]
+            parts.append(f"{CODES.get(code, code)} {by_model['m4']['mae_bp']:.1f} bp against "
+                         f"{by_model['m1']['mae_bp']:.1f} bp for price only over {days} day{'' if days == 1 else 's'}")
+    return ("The news-adjusted figure is unproven and can move against the news score. Average miss so far: "
+            + "; ".join(parts) + ".") if parts else "The news-adjusted figure is unproven: it has no scored days yet."
+
+
 def _model_row(metric, same):
     name = MODELS[metric["model"]]
     if metric["model"] in same:
         name += f" (same as {same[metric['model']]}, no social source)"
     hits = "no call" if metric["hits"] is None else f"{metric['hits']} of {metric['rows']}"
-    return f"<tr>{_cells([name, format(metric['mae_bp'], '.1f'), hits, metric['rows'], metric['days']])}</tr>"
+    return f"<tr>{_cells([name, format(metric['mae_bp'], '.1f'), hits, f"{metric['always_up_hits']} / {metric['always_down_hits']}", metric['rows'], metric['days']])}</tr>"
 
 
 def _models(comparison):
-    head = _plain_head("Model", "Average error (bp)", "Right direction", "Rows", "Days")
+    head = _plain_head("Model", "Average error (bp)", "Right direction", "Always up / always down", "Rows", "Days")
     out = ["<h2>Model comparison</h2><p>Error is the average size of the miss in basis points of the day's return; "
            "lower is better. M0 is the last close carried forward.</p>"]
     for code, part in comparison.items():
@@ -219,14 +232,17 @@ def _tail(result):
     steps = [f"<tr>{_cells([escape(r['step']), escape(r['status']), format(r['cost_usd'], '.3f')])}"
              f'<td class="text">{escape(r["reason"])}</td></tr>' for r in result["steps"]]
     limits = ["No social source passed the terms check, so the value of social posts cannot be tested.",
-              "News was collected after the fact, so what was findable then may differ.",
-              "The news correction learns from very few past days of news and often hits its size limit; "
+              "News was collected after the fact, so what was findable then may differ. This also applies to the "
+              "sentiment test and to the days the news correction learned from.",
+              "The news correction learns from very few past days of news and often hits its size limit "
+              "(a quarter of the stock's recent daily volatility); "
               "it follows how much news was collected as much as what it said.",
               "The price-only figure was chosen as the headline on 24 December, after seeing the first two days "
               "of the sentiment test.",
               "Korean shares go ex-dividend on 29 December; the price model does not adjust for that."]
     limits += [f"{CODES.get(code, code)}: {_verdict(part)}." for code, part in result["comparison"].items()]
-    return ("<h2>Coverage by day and source</h2>"
+    return ("<h2>Coverage by day and source</h2><p>An item known only by its date is counted on the following day, "
+            "so the latest days can be after the report date.</p>"
             + _table(_plain_head("Day", "Source", "Items"), coverage, "coverage")
             + f"<h2>Spending</h2><p>{spent}</p>"
             + _table(_plain_head("Step", "Status", "USD", "Note"), steps, "run steps")
@@ -251,6 +267,7 @@ def render(result):
             f'Not investment advice.</p><p class="status">{status}</p>'
             "<p>Each forecast is the next session's close, from a price-only model. A news-adjusted figure sits "
             "beside it in each stock's section.</p>"
+            f"<p>{escape(_news_record(result['comparison']), quote=False)}</p>"
             f"<p>{'Social posts and news are used.' if social else 'No social source is used: sentiment is from news only.'}</p>"
             f"<p>{escape(beats, quote=False)}.</p>"
             + body + "<h2>Stocks</h2>" + "".join(_section(s) for s in stocks)

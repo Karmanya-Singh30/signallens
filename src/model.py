@@ -108,7 +108,8 @@ def metrics(rows, model):
     return {"model": model, "rows": len(rows), "days": rows["target"].nunique(),
             "mae_bp": float((rows["y"] - predicted).abs().mean() * 1e4),
             "hits": None if model == "m0" else int((np.sign(predicted) == np.sign(rows["y"])).sum()),
-            "always_up_hits": int((rows["y"] > 0).sum())}
+            "always_up_hits": int((rows["y"] > 0).sum()),
+            "always_down_hits": int((rows["y"] < 0).sum())}
 
 
 def compare(table, recent_from):

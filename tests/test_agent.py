@@ -60,7 +60,7 @@ def test_demo_runs_without_keys_or_network(tmp_path, monkeypatch):
 
 def test_headline_is_price_only_with_the_news_number_beside_it():
     row = pd.Series({"close": 100.0, "m1": 0.0, "m4": 0.01, "news_score": 0.5, "social_score": np.nan})
-    assert agent._adjusted(row) == {"adjusted_close": 101.01, "adjusted_change_pct": 1.005,
+    assert agent._adjusted(row) == {"adjusted_close": 101.01, "adjusted_change_pct": 1.005017,
                                     "adjusted_model": "M4 (price and news; no social source)"}
     assert "too few" in agent._adjusted(pd.concat([row.drop("m4"), pd.Series({"m4": 0.0})]))["adjusted_reason"]
 

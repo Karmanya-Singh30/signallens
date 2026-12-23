@@ -2,7 +2,7 @@ from src.report import render
 
 COMPARISON = {"XHKG": {"from": "2026-01-02", "to": "2026-12-23", "interval": [-1.0, 1.0], "recent": [],
                        "recent_with_social": 0, "long": [
-                           {"model": m, "rows": 5, "days": 1, "mae_bp": 100.0, "hits": h, "always_up_hits": 2}
+                           {"model": m, "rows": 5, "days": 1, "mae_bp": 100.0, "hits": h, "always_up_hits": 2, "always_down_hits": 3}
                            for m, h in (("m0", None), ("m1", 3))]}}
 
 

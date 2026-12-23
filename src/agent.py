@@ -170,7 +170,7 @@ def _adjusted(row):
     if pd.notna(row["news_score"]) and row["m4"] != row["m1"]:
         inputs = "price, news and social" if pd.notna(row["social_score"]) else "price and news; no social source"
         return {"adjusted_close": round(float(row["close"] * np.exp(row["m4"])), 2),
-                "adjusted_change_pct": round(float(np.expm1(row["m4"]) * 100), 3),
+                "adjusted_change_pct": round(float(np.expm1(row["m4"]) * 100), 6),
                 "adjusted_model": f"M4 ({inputs})"}
     return {"adjusted_reason": "no news sentiment in the window" if pd.isna(row["news_score"])
             else "too few past news days to correct"}
@@ -201,7 +201,7 @@ def predict(table, tickers):
         else:
             entry.update(status="ready", model="M1 (price only)", base_close=round(float(row["close"]), 2),
                          predicted_close=round(float(row["close"] * np.exp(row["m1"])), 2),
-                         change_pct=round(float(np.expm1(row["m1"]) * 100), 3), **_adjusted(row))
+                         change_pct=round(float(np.expm1(row["m1"]) * 100), 6), **_adjusted(row))
         if pd.notna(row["news_score"]):
             entry["news_score"] = round(float(row["news_score"]), 3)
         out[ticker] = entry
