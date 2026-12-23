@@ -1,4 +1,8 @@
-"""Assign each news item to the forecast session it may feed, with no look-ahead."""
+"""Assign each news item to its window session, with no look-ahead.
+
+Window session S holds items after the previous close up to the close of S; they feed the
+forecast for the next session after S (plan section 5, rule 6).
+"""
 import re
 from datetime import datetime, time, timedelta, timezone
 
@@ -29,8 +33,8 @@ def available_utc(item):
     return datetime.combine(day + timedelta(days=1), time(), timezone.utc)
 
 
-def forecast_session(ticker, available):
-    """First session closing at or after `available`."""
+def window_session(ticker, available):
+    """Window session: the first session closing at or after `available`. Not the forecast target."""
     if available is None:
         return None
     day = available.astimezone(timezone.utc).date()

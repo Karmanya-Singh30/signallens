@@ -25,18 +25,19 @@ def stock_section(ticker, name, currency, prices, items):
     rows = prices[prices.ticker == ticker].sort_values("date")
     have = rows[~rows.missing]
     last = have.iloc[-1]
-    target = market_calendar.next_session(ticker, rows.date.iloc[-1])
+    base = rows.date.iloc[-1]
+    target = market_calendar.next_session(ticker, base)
     gaps = [str(d) for d in rows.date[rows.missing & (rows.date > last.date)]]
     mine = sorted((p for p in items if p["ticker"] == ticker),
                   key=lambda p: p.get("available_utc") or "", reverse=True)
-    for_target = sum(p.get("forecast_session") == target.isoformat() for p in mine)
+    in_window = sum(p.get("window_session") == base.isoformat() for p in mine)
     warning = (f"<p><strong>No close yet from the price source for {', '.join(gaps)}.</strong></p>" if gaps else "")
     return (f"<section><h2>{escape(name)} ({escape(ticker)})</h2>"
             f"<p>Last close: {last.close:,.2f} {escape(currency)} on {last.date}.</p>{warning}"
             f"{_chart(list(have.close.tail(60)))}"
             f"<p>Forecast for {target} (baseline M0, last known close; no model yet): "
             f"<strong>{last.close:,.2f} {escape(currency)}</strong></p>"
-            f"<p>{len(mine)} news items kept, {for_target} of them in the window for {target}. "
+            f"<p>{len(mine)} news items kept, {in_window} of them in the window up to the {base} close, used for {target}. "
             f"Social posts: unavailable (no source passed the terms check).</p>"
             f"<ul>{''.join(_link(p) for p in mine[:15])}</ul></section>")
 

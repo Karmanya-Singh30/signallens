@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from src.align import available_utc, forecast_session
+from src.align import available_utc, window_session
 
 ROOT = Path(__file__).resolve().parents[1]
 REASONS = ("duplicate_url", "ad_or_alert", "unrelated", "copied_headline")
@@ -47,10 +47,10 @@ def clean(items, terms, patterns):
         if key and winners[key][1] != index:
             removed.append({**item, "reason": "copied_headline"})
             continue
-        session = forecast_session(item["ticker"], available)
+        session = window_session(item["ticker"], available)
         kept.append({**item,
                      "available_utc": available and available.isoformat(),
-                     "forecast_session": session and session.isoformat()})
+                     "window_session": session and session.isoformat()})
     return kept, removed
 
 
