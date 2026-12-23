@@ -106,8 +106,12 @@ def keep_quoted(data, saved):
         return
     for _, row in saved[saved["source"] == "yahoo_quote"].iterrows():
         gap = (data["ticker"] == row["ticker"]) & (data["date"] == row["date"]) & data["close"].isna()
+        if not gap.any():
+            continue
+        earlier = data[(data["ticker"] == row["ticker"]) & (data["date"] < row["date"])].dropna(subset=["close"])
+        ratio = earlier["adj_close"].iloc[-1] / earlier["close"].iloc[-1] if len(earlier) else 1.0
         data.loc[gap, ["close", "adj_close", "missing", "source"]] = [
-            row["close"], row["adj_close"], False, "yahoo_quote"]
+            row["close"], row["close"] * ratio, False, "yahoo_quote"]
 
 
 def fetch_prices(root, config, now, log, fetcher):
@@ -319,7 +323,8 @@ def score(root, config, now, fetcher=prices.fetch):
                 base, predicted = f["base_close"], f["predicted_close"]
                 row.update(status="scored", actual_close=round(float(actual), 2),
                            error_bp=round(float(abs(np.log(actual / predicted)) * 1e4), 1),
-                           direction_hit=bool(np.sign(predicted - base) == np.sign(actual - base)))
+                           direction_hit=bool(np.sign(predicted - base) == np.sign(actual - base)),
+                           m0_error_bp=round(float(abs(np.log(actual / base)) * 1e4), 1))
             rows.append(row)
     out = root / "results/scores.json"
     out.parent.mkdir(exist_ok=True)

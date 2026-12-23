@@ -43,6 +43,17 @@ def test_date_only_is_next_midnight_and_url_date_can_push_later():
     assert available_utc(item("u", precision="none", raw=None)) is None
 
 
+def test_a_later_date_in_the_text_delays_the_item():
+    def got(text):
+        return available_utc({**item("u", text=text), "collected_utc": "2026-12-23T20:00:00+00:00"})
+
+    stamp = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    for text in ("2026-12-23 04:06", "December 23, 2026", "23 Dec 2026", "2026년 12월 23일"):
+        assert got(text) == datetime(2026, 12, 24, tzinfo=timezone.utc), text
+    assert got("December 22, 2026") == stamp
+    assert got("results due 30 December 2026") == stamp   # after collection: a scheduled event
+
+
 def test_removal_reasons_and_no_mutation():
     items = [
         item("ad", "Sponsored: Tencent"),

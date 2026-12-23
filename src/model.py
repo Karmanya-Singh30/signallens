@@ -43,9 +43,9 @@ def frame(prices, volatility_sessions=20):
     return out
 
 
-def _fit_predict(train, rows, columns, target, alpha):
+def _fit_predict(train, rows, columns, target, alpha, intercept=True):
     scaler = StandardScaler().fit(train[columns])   # scaled inside the training window only
-    fitted = Ridge(alpha=alpha).fit(scaler.transform(train[columns]), train[target])
+    fitted = Ridge(alpha=alpha, fit_intercept=intercept).fit(scaler.transform(train[columns]), train[target])
     return fitted.predict(scaler.transform(rows[columns]))
 
 
@@ -96,7 +96,8 @@ def corrections(data, alpha, cap):
             if len(train) < MIN_CORRECTION_ROWS:
                 continue
             limit = cap * rows["vol"]
-            adjustment = _fit_predict(train, rows, columns, "error", alpha)
+            adjustment = _fit_predict(train, rows, columns, "error", alpha,
+                                      intercept=False)   # or M3 could "win" by copying M1's recent mean error
             data.loc[rows.index, name] = rows["m1"] + np.clip(adjustment, -limit, limit)
     return data
 

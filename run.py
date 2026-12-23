@@ -24,6 +24,9 @@ def validate(config, now, root=ROOT):
     raw, demo = root / "data/raw", root / "data/demo"
     if (raw / "clean/scored.jsonl").exists():
         scored = agent.read_jsonl(raw / "clean/scored.jsonl")
+        posts = agent.read_jsonl(raw / "clean/posts.jsonl")
+        if len(scored) < len(posts):   # unlabelled news would silently count as unavailable
+            raise SystemExit(f"only {len(scored)} of {len(posts)} items are labelled; run `python -m src.sentiment` first")
         if not (raw / "prices.csv").exists():   # saved on first use so a rerun gives the same numbers
             data = prices.fetch(agent.tickers_of(config), settings["price_history_years"], now)
             data.to_csv(raw / "prices.csv", index=False)

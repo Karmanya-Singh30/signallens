@@ -4,7 +4,7 @@ Window session S holds items after the previous close up to the close of S; they
 forecast for the next session after S (plan section 5, rule 6).
 """
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from src.market_calendar import close_utc, sessions
 
@@ -19,6 +19,32 @@ def _url_dates(url):
             pass
 
 
+MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+NUMERIC_DATE = re.compile(r"(?<!\d)(20\d\d)\s*[-./年년]\s*(\d{1,2})\s*[-./月월]\s*(\d{1,2})(?!\d)")
+MONTH_FIRST = re.compile(MONTH + r"\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d\d)", re.I)
+DAY_FIRST = re.compile(r"(?<!\d)(\d{1,2})\s+" + MONTH + r",?\s+(20\d\d)", re.I)
+
+
+def _text_dates(item):
+    """Full dates in the text up to the day it was collected: a later one shows the page was rewritten."""
+    collected = item.get("collected_utc")
+    if not collected:
+        return []
+    text = f"{item.get('title') or ''} {item.get('text') or ''}"
+    found = NUMERIC_DATE.findall(text)
+    found += [(y, MONTHS.index(m.lower()) + 1, d) for m, d, y in MONTH_FIRST.findall(text)]
+    found += [(y, MONTHS.index(m.lower()) + 1, d) for d, m, y in DAY_FIRST.findall(text)]
+    last = datetime.fromisoformat(collected.replace("Z", "+00:00")).date()
+    days = []
+    for y, m, d in found:
+        try:
+            days.append(date(int(y), int(m), int(d)))
+        except ValueError:
+            pass
+    return [day for day in days if day <= last]
+
+
 def available_utc(item):
     """Earliest aware UTC time the item is safely known to exist, or None."""
     precision, raw = item["published_precision"], item["published_raw"]
@@ -28,8 +54,13 @@ def available_utc(item):
     if published.tzinfo is None:
         published = published.replace(tzinfo=timezone.utc)
     if precision == "time":
-        return published.astimezone(timezone.utc)
-    day = max([published.date(), *_url_dates(item["url"])])
+        published = published.astimezone(timezone.utc)
+        local = (published + timedelta(hours=9)).date()   # the later of the two exchange offsets
+        later = max(_text_dates(item), default=local)
+        if later <= local:
+            return published
+        return datetime.combine(later + timedelta(days=1), time(), timezone.utc)
+    day = max([published.date(), *_url_dates(item["url"]), *_text_dates(item)])
     return datetime.combine(day + timedelta(days=1), time(), timezone.utc)
 
 
