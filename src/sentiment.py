@@ -115,10 +115,35 @@ def write_sheet(items, path, exclude, per_market=50):
     return len(picked)
 
 
+def score_sheet(path, rows):
+    """(items scored, accuracy, macro-F1) of the model's labels against the filled rows of the hand-label sheet."""
+    model = {(r["ticker"], r["url"]): r["label"] for r in rows}
+    pairs = []
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        for line, row in enumerate(csv.DictReader(f), start=2):
+            human = list(row.values())[-1].strip().lower()
+            if not human:
+                continue
+            if human not in LABELS:
+                raise ValueError(f"row {line}: label must be one of {', '.join(LABELS)}")
+            pairs.append((human, model[row["ticker"], row["url"]]))
+    if not pairs:
+        raise ValueError("no hand labels filled in yet")
+    f1 = [2 * pairs.count((c, c)) / (sum(h == c for h, _ in pairs) + sum(m == c for _, m in pairs))
+          for c in LABELS if any(c in pair for pair in pairs)]
+    return len(pairs), sum(h == m for h, m in pairs) / len(pairs), sum(f1) / len(f1)
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--sheet", action="store_true", help="write the blank hand-label sheet and stop")
+    args.add_argument("--score", action="store_true", help="compare the filled sheet with the model and stop")
     args = args.parse_args()
+    if args.score:
+        rows = [json.loads(line) for line in SCORED.read_text(encoding="utf-8").splitlines() if line]
+        n, accuracy, f1 = score_sheet(SHEET, rows)
+        print(f"{n} hand-labelled items: accuracy {accuracy:.2f}, macro-F1 {f1:.2f}")
+        return
     config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     items = [json.loads(line) for line in CLEAN.read_text(encoding="utf-8").splitlines() if line]
     if args.sheet:

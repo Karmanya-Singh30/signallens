@@ -67,3 +67,12 @@ def test_sheet_is_blank_per_market_safe_and_never_overwritten(tmp_path):
     assert all(r[2] == "'=1+1" for r in rows if r[0] == "0700.HK")
     with pytest.raises(FileExistsError):
         sentiment.write_sheet(items, path, set())
+
+
+def test_filled_sheet_is_scored_against_the_model(tmp_path):
+    path = tmp_path / "sheet.csv"
+    path.write_text("ticker,url,your_label\nA,1,Bullish\nA,2,bearish\nA,3,bullish\nA,4,\n", encoding="utf-8")
+    rows = [{"ticker": "A", "url": u, "label": label} for u, label in
+            (("1", "bullish"), ("2", "bearish"), ("3", "bearish"), ("4", "neutral"))]
+    n, accuracy, f1 = sentiment.score_sheet(path, rows)
+    assert (n, round(accuracy, 3), round(f1, 3)) == (3, 0.667, 0.667)
