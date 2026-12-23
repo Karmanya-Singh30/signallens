@@ -25,6 +25,7 @@ model:            # fixed before any M2-M4 result is viewed
   ridge_alpha: 1.0
   volatility_sessions: 20
   adjustment_cap_of_volatility: 0.25
+  sentiment_test_from: 2026-12-22   # first target date of the sentiment test
 exa: {cap_usd: 2.50, cost_per_request_usd: 0.007, results_per_query: 10, text_chars: 2000}   # news; free credit only
 blocked_domains: [lihkg.com, futunn.com, moomoo.com, aastocks.com, etnet.com.hk, naver.com, daum.net]   # terms not confirmed (docs/sources.md)
 alert_patterns:   # ads and automated holding alerts; price-move news is kept
