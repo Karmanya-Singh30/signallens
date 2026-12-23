@@ -57,6 +57,13 @@ def test_demo_runs_without_keys_or_network(tmp_path, monkeypatch):
     assert all(f"{s['predicted_close']:,.2f}" in html for s in saved["stocks"])
 
 
+def test_headline_is_price_only_with_the_news_number_beside_it():
+    row = pd.Series({"close": 100.0, "m1": 0.0, "m4": 0.01, "news_score": 0.5, "social_score": np.nan})
+    assert agent._adjusted(row) == {"adjusted_close": 101.01, "adjusted_change_pct": 1.005,
+                                    "adjusted_model": "M4 (price and news; no social source)"}
+    assert "too few" in agent._adjusted(pd.concat([row.drop("m4"), pd.Series({"m4": 0.0})]))["adjusted_reason"]
+
+
 def test_missing_latest_close_leaves_the_forecast_pending(tmp_path):
     data = fake_prices()
     last = (data.ticker == "0700.HK") & (data.date == date(2026, 12, 23))
@@ -96,6 +103,8 @@ def test_publish_writes_once_and_never_after_the_open(tmp_path):
     agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=keep)
     path = root / "forecasts/2026-12-24.json"
     frozen = path.read_text(encoding="utf-8")
+    one = json.loads(frozen)["forecasts"][0]
+    assert one["model"] == "M1 (price only)" and {"adjusted_close", "adjusted_reason", "news_score"} <= set(one)
     result = agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=keep)
     assert path.read_text(encoding="utf-8") == frozen
     assert any(s["step"] == "publish" and s["status"] == "refused" for s in result["steps"])
@@ -138,7 +147,7 @@ def test_score_reads_published_forecasts_and_never_edits_them(tmp_path):
     folder = tmp_path / "forecasts"
     folder.mkdir()
     one = {"ticker": "0700.HK", "target": "2026-12-23", "status": "ready", "base_close": 100.0,
-           "predicted_close": 101.0}
+           "predicted_close": 101.0, "adjusted_close": 101.0}
     path = folder / "2026-12-23.json"
     path.write_text(json.dumps({"forecasts": [one, {**one, "ticker": "9988.HK", "target": "2026-12-28"}]}))
     before = path.read_text()
@@ -146,6 +155,7 @@ def test_score_reads_published_forecasts_and_never_edits_them(tmp_path):
     data.loc[(data.ticker == "0700.HK") & (data.date == date(2026, 12, 23)), "close"] = 101.0
     rows = agent.score(tmp_path, CONFIG, NOW, fetcher=lambda *a: data)
     assert rows[0]["status"] == "scored" and rows[0]["error_bp"] == 0.0 and rows[0]["direction_hit"]
+    assert rows[0]["adjusted_error_bp"] == 0.0
     assert rows[1]["status"] == "pending" and rows[1]["actual_close"] is None
     assert path.read_text() == before
 
