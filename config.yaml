@@ -4,11 +4,11 @@ markets:
     timezone: Asia/Hong_Kong
     currency: HKD
     stocks:
-      0700.HK: {name: Tencent, search: ["0700.HK", "00700", "$0700", "Tencent", "騰訊"]}
+      0700.HK: {name: Tencent, search: ["0700.HK", "00700", "$0700", "Tencent", "騰訊", "腾讯"]}
       9988.HK: {name: Alibaba, search: ["9988.HK", "09988", "$9988", "Alibaba", "阿里巴巴", "阿里"]}
-      3690.HK: {name: Meituan, search: ["3690.HK", "03690", "$3690", "Meituan", "美團"]}
+      3690.HK: {name: Meituan, search: ["3690.HK", "03690", "$3690", "Meituan", "美團", "美团"]}
       1810.HK: {name: Xiaomi, search: ["1810.HK", "01810", "$1810", "Xiaomi", "小米"]}
-      1211.HK: {name: BYD, search: ["1211.HK", "01211", "$1211", "BYD", "比亞迪"]}
+      1211.HK: {name: BYD, search: ["1211.HK", "01211", "$1211", "BYD", "比亞迪", "比亚迪"]}
   KR:
     timezone: Asia/Seoul
     currency: KRW
@@ -27,3 +27,7 @@ model:            # fixed before any M2-M4 result is viewed
   adjustment_cap_of_volatility: 0.25
 exa: {cap_usd: 2.50, cost_per_request_usd: 0.007, results_per_query: 10, text_chars: 2000}   # news; free credit only
 blocked_domains: [lihkg.com, futunn.com, moomoo.com, aastocks.com, etnet.com.hk, naver.com, daum.net]   # terms not confirmed (docs/sources.md)
+alert_patterns:   # ads and automated holding alerts; price-move news is kept
+  - '(?i)\bshares? (sold|bought|purchased|acquired) by\b'
+  - '(?i)\b(short interest|stock holdings|stock position)\b'
+  - '(?i)\b(sponsored|advertorial)\b|\[광고\]|廣告|广告'
