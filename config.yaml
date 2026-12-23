@@ -31,3 +31,8 @@ alert_patterns:   # ads and automated holding alerts; price-move news is kept
   - '(?i)\bshares? (sold|bought|purchased|acquired) by\b'
   - '(?i)\b(short interest|stock holdings|stock position)\b'
   - '(?i)\b(sponsored|advertorial)\b|\[광고\]|廣告|广告'
+boilerplate_patterns:   # removed from body text before the relevance check; the stored text is unchanged
+  - '네이버에서 [^\n]{0,20}?구독(하기)?'
+  - '네이버(페이)? ?(증권|금융)'
+  - '제보는 카카오톡 ?\S+'
+  - '카카오톡 앱에서 \S+ 친구 추가'

@@ -1,5 +1,8 @@
 from copy import deepcopy
 from datetime import date, datetime, timezone
+from pathlib import Path
+
+import yaml
 
 from src.align import available_utc, window_session
 from src.clean import clean
@@ -60,3 +63,17 @@ def test_removal_reasons_and_no_mutation():
     assert [k["url"] for k in kept] == ["body", "early"]
     assert kept[1]["available_utc"] == "2026-12-21T00:00:00+00:00"
     assert kept[1]["window_session"] == "2026-12-21"
+
+
+def test_publisher_boilerplate_is_not_a_mention():
+    patterns = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))["boilerplate_patterns"]
+    terms = {"0700.HK": ["네이버", "카카오"]}
+    footers = ["네이버에서 뉴시스 구독하기", "네이버페이증권 검색 상위", "제보는 카카오톡 okjebo",
+               "카카오톡 앱에서 'jebo23' 친구 추가"]
+    items = [item(str(i), f"날씨 {i}", text=f) for i, f in enumerate(footers)]
+    items += [item("both", "시황", text="네이버 주가 상승. 네이버에서 뉴시스 구독하기"),
+              item("product", "신제품", text="카카오톡 새 기능 출시")]
+    kept, removed = clean(items, terms, [], patterns)
+    assert sorted(k["url"] for k in kept) == ["both", "product"]
+    assert [r["reason"] for r in removed] == ["unrelated"] * 4
+    assert kept[0]["text"] == items[4]["text"]

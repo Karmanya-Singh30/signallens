@@ -13,13 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 REASONS = ("duplicate_url", "ad_or_alert", "unrelated", "copied_headline")
 
 
-def clean(items, terms, patterns):
+def clean(items, terms, patterns, boilerplate=()):
     """Return (kept, removed); inputs are not mutated."""
     survivors, removed, seen = [], [], set()
     for item in sorted(items, key=lambda i: datetime.fromisoformat(i["collected_utc"].replace("Z", "+00:00"))):
         key = (item["ticker"], item["url"])
         title = item["title"] or ""
-        haystack = f"{title} {item['text'] or ''}".casefold()
+        body = item["text"] or ""
+        for pattern in boilerplate:   # publisher footers name Naver/Kakao without being about them
+            body = re.sub(pattern, " ", body)
+        haystack = f"{title} {body}".casefold()
         if key in seen:
             removed.append({**item, "reason": "duplicate_url"})
         elif any(re.search(p, title) for p in patterns):
@@ -63,7 +66,7 @@ def main():
     for path in sorted((ROOT / "data/raw").glob("*.posts.jsonl")):
         with path.open(encoding="utf-8") as f:
             items += [json.loads(line) for line in f if line.strip()]
-    kept, removed = clean(items, terms, config["alert_patterns"])
+    kept, removed = clean(items, terms, config["alert_patterns"], config["boilerplate_patterns"])
 
     out = ROOT / "data/raw/clean"
     out.mkdir(parents=True, exist_ok=True)
