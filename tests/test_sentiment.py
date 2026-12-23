@@ -1,0 +1,52 @@
+import csv
+
+import pytest
+
+from src import sentiment
+
+
+def item(url, market="HK", title="t", text="x", session="2026-12-22", platform="exa"):
+    return {"exchange": market, "ticker": "0700.HK" if market == "HK" else "005930.KS", "url": url,
+            "title": title, "text": text, "platform": platform, "available_utc": None,
+            "window_session": session}
+
+
+NAMES = {"0700.HK": "Tencent", "005930.KS": "Samsung"}
+
+
+def test_cache_means_each_item_is_asked_once(tmp_path):
+    calls = []
+
+    def fake(model, name, ticker, one):
+        calls.append(one["url"])
+        return "bullish"
+
+    cache = tmp_path / "c.jsonl"
+    first = [item("a", title="a")]
+    sentiment.label_items(first, "m", NAMES, cache, ask=fake)
+    rows = sentiment.label_items(first + [item("b", title="b")], "m", NAMES, cache, ask=fake)
+    assert calls == ["a", "b"]
+    assert [r["label"] for r in rows] == ["bullish", "bullish"]
+    assert "text" not in rows[0] and "title" not in rows[0]
+
+
+def test_scores_average_sources_and_keep_missing_missing():
+    def row(label, platform="exa", session="d1"):
+        return {"ticker": "A", "window_session": session, "platform": platform, "label": label}
+
+    rows = [row("bullish"), row("bullish"), row("bullish"), row("bearish", "board"),
+            row("unclear", session="d2"), row("neutral", session="d3")]
+    assert sentiment.daily_scores(rows) == {("A", "d1"): 0.0, ("A", "d3"): 0.0}
+
+
+def test_sheet_is_blank_per_market_safe_and_never_overwritten(tmp_path):
+    items = [item(f"h{i}", title="=1+1") for i in range(4)] + [item(f"k{i}", "KR") for i in range(4)]
+    path = tmp_path / "s.csv"
+    assert sentiment.write_sheet(items, path, {("0700.HK", "h0")}, per_market=3) == 6
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f))[1:]
+    assert "h0" not in [r[1] for r in rows]
+    assert all(r[4] == "" for r in rows)
+    assert all(r[2] == "'=1+1" for r in rows if r[0] == "0700.HK")
+    with pytest.raises(FileExistsError):
+        sentiment.write_sheet(items, path, set())

@@ -36,3 +36,5 @@ boilerplate_patterns:   # removed from body text before the relevance check; the
   - '네이버(페이)? ?(증권|금융)'
   - '제보는 카카오톡 ?\S+'
   - '카카오톡 앱에서 \S+ 친구 추가'
+sentiment:
+  model: qwen2.5:3b   # local Ollama; chosen on 30 items, see manifests/sentiment.json

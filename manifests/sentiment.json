@@ -1,0 +1,18 @@
+{
+ "model": "qwen2.5:3b",
+ "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+ "prompt_version": "v2",
+ "chosen": "2026-12-24",
+ "selection": "30 items (15 per market), kept off the hand-label sheet. Reference labels by Claude from title and opening text, not by a person.",
+ "results_exact_of_30": {
+  "qwen2.5:3b": {
+   "v1": 16,
+   "v2": 17
+  },
+  "qwen3.5:0.8b": {
+   "v1": 9,
+   "v2": 15
+  }
+ },
+ "limit": "Low agreement; the accuracy figure for the report comes from the 100 hand labels."
+}
