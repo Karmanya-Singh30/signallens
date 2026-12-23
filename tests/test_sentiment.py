@@ -14,6 +14,23 @@ def item(url, market="HK", title="t", text="x", session="2026-12-22", platform="
 NAMES = {"0700.HK": "Tencent", "005930.KS": "Samsung"}
 
 
+def test_a_passing_server_error_is_retried(monkeypatch):
+    class Reply:
+        def __init__(self, status):
+            self.status_code = status
+
+        def raise_for_status(self):
+            assert self.status_code == 200
+
+        def json(self):
+            return {"message": {"content": '{"label": "bullish"}'}}
+
+    replies = [Reply(500), Reply(200)]
+    monkeypatch.setattr(sentiment.requests, "post", lambda *a, **k: replies.pop(0))
+    monkeypatch.setattr(sentiment.time, "sleep", lambda s: None)
+    assert sentiment.ask("m", "Tencent", "0700.HK", item("u")) == "bullish"
+
+
 def test_cache_means_each_item_is_asked_once(tmp_path):
     calls = []
 

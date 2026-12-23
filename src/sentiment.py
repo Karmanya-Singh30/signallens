@@ -7,6 +7,7 @@ import csv
 import hashlib
 import json
 import random
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -40,11 +41,16 @@ SYSTEM = (
 def ask(model, name, ticker, item):
     """Return one of LABELS."""
     text = f"Stock: {name} ({ticker})\n<item>\n{item['title'] or ''}\n{(item['text'] or '')[:1500]}\n</item>"
-    reply = requests.post(OLLAMA, timeout=300, json={
+    body = {
         "model": model, "stream": False, "think": False,
         "options": {"temperature": 0, "seed": SEED, "num_ctx": 4096},
         "format": {"type": "object", "properties": {"label": {"enum": list(LABELS)}}, "required": ["label"]},
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]})
+        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
+    for attempt in range(4):   # the local server sometimes returns a passing 500; one must not stop the run
+        reply = requests.post(OLLAMA, timeout=300, json=body)
+        if reply.status_code < 500 or attempt == 3:
+            break
+        time.sleep(5 * (attempt + 1))
     reply.raise_for_status()
     label = json.loads(reply.json()["message"]["content"]).get("label")
     return label if label in LABELS else "unclear"
