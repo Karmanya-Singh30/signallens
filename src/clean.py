@@ -10,7 +10,7 @@ import yaml
 from src.align import available_utc, window_session
 
 ROOT = Path(__file__).resolve().parents[1]
-REASONS = ("duplicate_url", "ad_or_alert", "unrelated", "copied_headline")
+REASONS = ("duplicate_url", "author_link", "ad_or_alert", "unrelated", "copied_headline")
 
 
 def clean(items, terms, patterns, boilerplate=()):
@@ -25,6 +25,8 @@ def clean(items, terms, patterns, boilerplate=()):
         haystack = f"{title} {body}".casefold()
         if key in seen:
             removed.append({**item, "reason": "duplicate_url"})
+        elif "/@" in item["url"]:   # links are published, and /@name is a person's handle
+            removed.append({**item, "reason": "author_link"})
         elif any(re.search(p, title) for p in patterns):
             removed.append({**item, "reason": "ad_or_alert"})
         elif not any(t.casefold() in haystack for t in terms[item["ticker"]]):

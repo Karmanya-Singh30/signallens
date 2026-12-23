@@ -76,6 +76,11 @@ def test_removal_reasons_and_no_mutation():
     assert kept[1]["window_session"] == "2026-12-21"
 
 
+def test_a_link_with_an_author_handle_is_dropped():
+    kept, removed = clean([item("https://blog.example/@someone/post", "Tencent")], TERMS, PATTERNS)
+    assert not kept and removed[0]["reason"] == "author_link"
+
+
 def test_publisher_boilerplate_is_not_a_mention():
     patterns = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))["boilerplate_patterns"]
     terms = {"0700.HK": ["네이버", "카카오"]}
