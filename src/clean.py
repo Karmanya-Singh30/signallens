@@ -25,7 +25,7 @@ def clean(items, terms, patterns, boilerplate=()):
         haystack = f"{title} {body}".casefold()
         if key in seen:
             removed.append({**item, "reason": "duplicate_url"})
-        elif "/@" in item["url"]:   # links are published, and /@name is a person's handle
+        elif "/@" in item["url"]:   # links are published, and /@name is a person's handle. shortcut: drops the item; a social source with such links needs the link hidden instead
             removed.append({**item, "reason": "author_link"})
         elif any(re.search(p, title) for p in patterns):
             removed.append({**item, "reason": "ad_or_alert"})
