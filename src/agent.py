@@ -78,7 +78,9 @@ def collect_news(root, config, tickers, now, log, collector):
     key = next((line.split("=", 1)[1].strip() for line in lines if line.startswith("EXA_API_KEY=")), "")
     if not key:
         return step(log, "collect", "skipped", "no EXA_API_KEY in .env; using saved data")
-    end = now.astimezone(ZoneInfo("Asia/Hong_Kong")).date()
+    # news after the latest close cannot reach a forecast yet, so it is not bought yet
+    end = max(d for t in tickers for d in mc.sessions(t, now.date() - timedelta(days=14), now.date())
+              if mc.close_utc(t, d) <= now)
     start = resume_day(raw, config, tickers, end)
     if start > end:
         return step(log, "collect", "skipped", "saved news is already current")
@@ -98,6 +100,16 @@ def collect_news(root, config, tickers, now, log, collector):
     step(log, "collect", status, reason, collect.spent(raw) - before)
 
 
+def keep_quoted(data, saved):
+    """A quote is only served until the next open, so keep a close taken from it."""
+    if "source" not in saved:
+        return
+    for _, row in saved[saved["source"] == "yahoo_quote"].iterrows():
+        gap = (data["ticker"] == row["ticker"]) & (data["date"] == row["date"]) & data["close"].isna()
+        data.loc[gap, ["close", "adj_close", "missing", "source"]] = [
+            row["close"], row["adj_close"], False, "yahoo_quote"]
+
+
 def fetch_prices(root, config, now, log, fetcher):
     """All stocks, even for a small run: the market-wide feature needs every one of them."""
     path = root / "data/raw/prices.csv"
@@ -107,6 +119,8 @@ def fetch_prices(root, config, now, log, fetcher):
         saved = path if path.exists() else root / "data/demo/prices.csv"
         step(log, "prices", "gap", f"{type(error).__name__}; using saved prices")
         return read_prices(saved)
+    if path.exists():
+        keep_quoted(data, read_prices(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     data.to_csv(path, index=False)
     step(log, "prices", "ok", f"up to {data['date'].max()}")
@@ -196,6 +210,14 @@ def explain(entry, in_window):
             "This is a model estimate, not a reason to trade.")
 
 
+def quoted(data, ticker, origin):
+    if "source" not in data:
+        return ""
+    used = data[(data["ticker"] == ticker) & (data["date"].astype(str) == origin)]["source"]
+    return (" The last close is from Yahoo's quote data: its daily bar had none."
+            if (used == "yahoo_quote").any() else "")
+
+
 def build_report(data, scored, posts, config, tickers, forecasts, log, now, source):
     items = {(r["ticker"], r["url"]): r for r in scored}
     for post in posts:   # titles and unlabelled items come from the cleaned posts
@@ -217,7 +239,7 @@ def build_report(data, scored, posts, config, tickers, forecasts, log, now, sour
                            "last_close": round(float(have["close"].iloc[-1]), 2),
                            "closes": [round(float(c), 2) for c in have["close"].tail(60)],
                            "news_total": len(mine), "news_in_window": in_window,
-                           "explanation": explain(entry, in_window),
+                           "explanation": explain(entry, in_window) + quoted(data, ticker, entry["origin"]),
                            "links": [{k: i.get(k) for k in ("url", "title", "available_utc")} for i in mine[:15]]})
     return {"generated": now.isoformat(timespec="minutes"), "data": source, "stocks": stocks, "steps": log}
 
@@ -236,6 +258,10 @@ def publish(root, result, now, log):
         by_target.setdefault(s["target"], []).append(
             {k: s[k] for k in ("ticker", "origin", "target", "status", "reason", "model",
                                "base_close", "predicted_close", "change_pct")})
+    waiting = [s["ticker"] for s in result["stocks"] if s["status"] != "ready"]
+    if waiting:   # a published file is never rewritten, so a pending row would stay pending
+        step(log, "publish", "refused", f"not ready: {', '.join(waiting)}")
+        return
     folder = root / "forecasts"
     folder.mkdir(exist_ok=True)
     for target, rows in sorted(by_target.items()):

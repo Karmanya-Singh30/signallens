@@ -107,6 +107,33 @@ def test_publish_writes_once_and_never_after_the_open(tmp_path):
         agent.run(root, CONFIG, "demo", NOW, publishing=True)
 
 
+def test_publish_refuses_while_any_stock_is_pending(tmp_path):
+    data = fake_prices()
+    data.loc[(data.ticker == "0700.HK") & (data.date == date(2026, 12, 23)), ["close", "adj_close"]] = None
+    root = demo_root(tmp_path)
+    result = agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=lambda *a: data)
+    assert not list((root / "forecasts").glob("*.json"))
+    assert any(s["step"] == "publish" and "0700.HK" in s["reason"] for s in result["steps"])
+
+
+def test_news_is_only_bought_up_to_the_latest_close(tmp_path):
+    (tmp_path / ".env").write_text("EXA_API_KEY=x\n")
+    raw = tmp_path / "data/raw"
+    raw.mkdir(parents=True)
+    (raw / "exa_20261224T160000Z.runs.jsonl").write_text("".join(
+        json.dumps({"ticker": t, "day": "2026-12-24", "status": "ok", "cost_usd": 0}) + "\n" for t in TICKERS))
+    asked = []
+
+    def collector(config, key, raw_dir, start, end):
+        asked.append((start, end))
+        return None, raw_dir / "none.jsonl"
+
+    for day, hour in ((27, 15), (28, 12)):
+        agent.collect_news(tmp_path, CONFIG, TICKERS, datetime(2026, 12, day, hour, tzinfo=timezone.utc),
+                           [], collector)
+    assert asked == [(date(2026, 12, 25), date(2026, 12, 28))]
+
+
 def test_score_reads_published_forecasts_and_never_edits_them(tmp_path):
     folder = tmp_path / "forecasts"
     folder.mkdir()

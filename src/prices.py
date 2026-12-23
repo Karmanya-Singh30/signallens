@@ -26,12 +26,32 @@ def clean(raw, ticker, now):
     return df.reset_index(drop=True)
 
 
+def fill_from_quote(df, ticker, meta):
+    """Yahoo's daily bar can lack the newest close; its quote has it, stamped after the close."""
+    last = df.index[-1]
+    price, stamp = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    if not df.at[last, "missing"] or price is None or stamp is None:
+        return df
+    stamp = pd.Timestamp(stamp, unit="s", tz="UTC") if isinstance(stamp, (int, float)) else pd.Timestamp(stamp)
+    day = df.at[last, "date"]
+    # same UTC date: rejects a quote from a later session
+    if stamp.tz_convert("UTC").date() == day and stamp >= mc.close_utc(ticker, day):
+        df.loc[last, ["close", "adj_close"]] = price   # nothing later to adjust the newest close by
+        df.loc[last, "missing"] = False
+        df.loc[last, "source"] = "yahoo_quote"
+    return df
+
+
 def fetch(tickers, years, now):
     frames = []
     for ticker in tickers:
         raw = yf.download(ticker, period=f"{years}y", auto_adjust=False,
                           progress=False, multi_level_index=False)
-        frames.append(clean(raw, ticker, now))
+        df = clean(raw, ticker, now)
+        df["source"] = "yahoo_daily"
+        if df["missing"].iloc[-1]:
+            df = fill_from_quote(df, ticker, yf.Ticker(ticker).get_history_metadata())
+        frames.append(df)
     return pd.concat(frames, ignore_index=True)
 
 

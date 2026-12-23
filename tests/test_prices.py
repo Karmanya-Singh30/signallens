@@ -35,6 +35,18 @@ def test_missing_close_or_row_is_flagged(ticker, last):
     assert prices.log_returns(out).isna().all()
 
 
+@pytest.mark.parametrize("stamp, filled", [
+    ("2026-12-23 16:08:07+08:00", True),
+    ("2026-12-23 15:00:00+08:00", False),   # before the close
+    ("2026-12-24 12:08:00+08:00", False),   # a later session's quote
+])
+def test_quote_fills_only_a_close_of_that_session(stamp, filled):
+    df = pd.DataFrame({"date": [date(2026, 12, 23)], "close": [None], "adj_close": [None], "missing": [True]})
+    out = prices.fill_from_quote(df, "0700.HK", {"regularMarketPrice": 360.6, "regularMarketTime": stamp})
+    assert bool(out["missing"].iloc[0]) is not filled
+    assert (out["close"].iloc[0] == 360.6) is filled
+
+
 def test_unfinished_bar_is_dropped():
     out = prices.clean(raw([("2026-12-22", 100.0), ("2026-12-23", 101.0)]), "0700.HK", utc(2026, 12, 23, 7, 59))
     assert list(out["date"]) == [date(2026, 12, 22)]
