@@ -22,4 +22,14 @@ Use assessed: a small number of public posts, by automated tool, one-off, non-co
 ## Ways forward
 
 - Ask the site for written permission (the AAStocks and ETNet clauses quoted above make written consent the exception).
-- Or use a dataset or official API whose licence covers this use (not researched here).
+- Or use a dataset or official API whose licence covers this use (see below).
+
+## Substitute candidates (checked 2026-12-24, same caveats)
+
+| Platform | Verdict | Notes |
+|---|---|---|
+| Bluesky | **Usable, no explicit ML licence** | No restriction found in Terms or Community and Developer Guidelines; ML is not mentioned; privacy policy not read. Official `searchPosts` worked without account or key and accepts `since`. Delete posts on request. Volume thin: 騰訊 15-16 Dec gave 5 posts, 1 about the share price; 삼성전자 hit the test limit of 10, topic unchecked. |
+| YouTube comments | Not allowed without approval (our reading) | Policy III.E.4.h bars derived metrics; no date filter on comments. |
+| Reddit | Unclear | Terms page blocked; secondary sources say approval is needed: https://redditinc.com/policies/data-api-terms |
+| Stocktwits | Unclear, likely no | HTTP 403; a search summary says unapproved extraction is barred: https://stocktwits.com/terms |
+| Mastodon | Weak fallback | Terms silent; needs an account, no date filter, no relevant posts found. |
