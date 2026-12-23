@@ -5,3 +5,4 @@ yfinance
 pyyaml
 requests
 pytest
+exchange_calendars
