@@ -117,13 +117,24 @@ def test_publish_writes_once_and_never_after_the_open(tmp_path):
         agent.run(root, CONFIG, "demo", NOW, publishing=True)
 
 
-def test_publish_refuses_while_any_stock_is_pending(tmp_path):
+def test_publish_holds_back_only_the_stock_with_a_missing_close(tmp_path):
     data = fake_prices()
     data.loc[(data.ticker == "0700.HK") & (data.date == date(2026, 12, 23)), ["close", "adj_close"]] = None
     root = demo_root(tmp_path)
     result = agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=lambda *a: data)
-    assert not list((root / "forecasts").glob("*.json"))
-    assert any(s["step"] == "publish" and "0700.HK" in s["reason"] for s in result["steps"])
+    sent = [r["ticker"] for p in (root / "forecasts").glob("*.json") for r in json.loads(p.read_text())["forecasts"]]
+    assert sent and "0700.HK" not in sent
+    assert any(s["step"] == "publish" and s["status"] == "gap" and "0700.HK" in s["reason"] for s in result["steps"])
+    # the close arrives: the held stock goes into a late file, the first file is untouched
+    first = (root / "forecasts/2026-12-24.json").read_text()
+    agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=keep_all)
+    assert (root / "forecasts/2026-12-24.json").read_text() == first
+    late = json.loads((root / "forecasts/2026-12-24-late.json").read_text())["forecasts"]
+    assert [r["ticker"] for r in late] == ["0700.HK"]
+
+
+def keep_all(*a, **k):
+    return fake_prices()
 
 
 def test_a_failed_query_is_bought_again(tmp_path):

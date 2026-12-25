@@ -272,14 +272,12 @@ def outcomes(root):
 def use_frozen(root, result, data):
     """Where a forecast was already published for a target date, show that file's numbers, not a rerun's."""
     for s in result["stocks"]:
-        path = root / "forecasts" / f"{s['target']}.json"
-        if not path.exists():
-            continue
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        row = next((r for r in saved["forecasts"] if r["ticker"] == s["ticker"]), None)
-        if row:
-            s.update(row, frozen=saved.get("published_utc"))
-            s["explanation"] = explain(s, s["news_in_window"]) + quoted(data, s["ticker"], s["origin"])
+        for path in sorted((root / "forecasts").glob(f"{s['target']}*.json")):
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            row = next((r for r in saved["forecasts"] if r["ticker"] == s["ticker"]), None)
+            if row:
+                s.update(row, frozen=saved.get("published_utc"))
+                s["explanation"] = explain(s, s["news_in_window"]) + quoted(data, s["ticker"], s["origin"])
 
 
 def build_report(data, scored, posts, config, tickers, forecasts, log, now, source):
@@ -322,25 +320,29 @@ def write_report(root, result):
 
 def publish(root, result, now, log):
     """Freeze one file per target date. Published files are never overwritten."""
-    by_target = {}
-    for s in result["stocks"]:
-        by_target.setdefault(s["target"], []).append(
-            {k: s[k] for k in ("ticker", "origin", "target", "status", "reason", "model",
-                               "base_close", "predicted_close", "change_pct", "low_close", "high_close",
-                               "news_score")})
-    waiting = [s["ticker"] for s in result["stocks"] if s["status"] != "ready"]
-    if waiting:   # a published file is never rewritten, so a pending row would stay pending
-        step(log, "publish", "refused", f"not ready: {', '.join(waiting)}")
-        return
     folder = root / "forecasts"
     folder.mkdir(exist_ok=True)
+    frozen = {(r["ticker"], r["target"]) for p in folder.glob("*.json")
+              for r in json.loads(p.read_text(encoding="utf-8"))["forecasts"]}
+    by_target = {}
+    for s in result["stocks"]:   # one stock with a missing close is held back, never blocks the rest
+        if s["status"] == "ready" and (s["ticker"], s["target"]) not in frozen:
+            by_target.setdefault(s["target"], []).append(
+                {k: s[k] for k in ("ticker", "origin", "target", "status", "reason", "model",
+                                   "base_close", "predicted_close", "change_pct", "low_close", "high_close",
+                                   "news_score")})
+    held = [s["ticker"] for s in result["stocks"] if s["status"] != "ready"]
+    if held:
+        step(log, "publish", "gap", f"held back, not ready: {', '.join(held)}; run again when their close arrives")
+    if not by_target and not held:
+        step(log, "publish", "refused", "every forecast is already published")
     for target, rows in sorted(by_target.items()):
         opened = [r["ticker"] for r in rows if mc.open_utc(r["ticker"], target) <= now]
-        path = folder / f"{target}.json"
+        path = next((q for q in (folder / f"{target}.json", folder / f"{target}-late.json") if not q.exists()), None)
         if opened:
             step(log, "publish", "refused", f"{target} has already opened")
-        elif path.exists():
-            step(log, "publish", "refused", f"{path.name} already exists")
+        elif path is None:
+            step(log, "publish", "refused", f"{target} already has its late file")
         else:
             with path.open("x", encoding="utf-8") as out:
                 gaps = [f"{s['step']}: {s['reason']}" for s in log if s["status"] == "gap"]
