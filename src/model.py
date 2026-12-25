@@ -102,6 +102,27 @@ def corrections(data, alpha, cap):
     return data
 
 
+RANGE_LEVEL = 0.8
+MIN_RANGE_ERRORS = 30   # fewer past misses than this and there is no range
+
+
+def intervals(data, level=RANGE_LEVEL, minimum=MIN_RANGE_ERRORS):
+    """Add `lo`, `hi`: M1's log-return range. Width is the `level` quantile of past misses in units of
+    each stock's volatility, from targets before the forecast's own target only."""
+    data = data.assign(lo=np.nan, hi=np.nan)
+    miss = ((data["y"] - data["m1"]) / data["vol"]).abs()
+    for exchange, market in data.dropna(subset=["m1", "vol"]).groupby("exchange"):
+        mine = data["exchange"] == exchange
+        for day in sorted(market["target"].unique()):
+            past = miss[mine & (data["target"] < day)].dropna()
+            if len(past) < minimum:
+                continue
+            rows = market[market["target"] == day]
+            width = np.quantile(past, level) * rows["vol"]
+            data.loc[rows.index, "lo"], data.loc[rows.index, "hi"] = rows["m1"] - width, rows["m1"] + width
+    return data
+
+
 def metrics(rows, model):
     """Errors in basis points of return and direction hits; `model` "m0" is the last close."""
     predicted = 0.0 if model == "m0" else rows[model]
@@ -117,7 +138,10 @@ def compare(table, recent_from):
     out = {}
     for exchange, rows in table.dropna(subset=["m1", "y"]).groupby("exchange"):
         recent = rows[rows["target"] >= recent_from]
+        ranged = rows.dropna(subset=["lo", "hi"]) if "lo" in rows else rows.iloc[:0]
         out[exchange] = {
+            "range": {"level": RANGE_LEVEL, "rows": len(ranged),
+                      "covered": int(((ranged["y"] >= ranged["lo"]) & (ranged["y"] <= ranged["hi"])).sum())},
             "from": str(rows["target"].min()), "to": str(rows["target"].max()),
             "long": [metrics(rows, m) for m in ("m0", "m1")], "interval": list(day_interval(rows, "m1")),
             "recent": [metrics(recent, m) for m in ("m0", "m1", "m2", "m3", "m4")] if len(recent) else [],

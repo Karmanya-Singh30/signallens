@@ -177,24 +177,14 @@ def clean_and_score(root, config, log, ask):
     return kept, list(saved.values())
 
 
-def _adjusted(row):
-    """The news-adjusted number shown beside the price-only headline, or why there is none."""
-    if pd.notna(row["news_score"]) and row["m4"] != row["m1"]:
-        inputs = "price, news and social" if pd.notna(row["social_score"]) else "price and news; no social source"
-        return {"adjusted_close": round(float(row["close"] * np.exp(row["m4"])), 2),
-                "adjusted_change_pct": round(float(np.expm1(row["m4"]) * 100), 6),
-                "adjusted_model": f"M4 ({inputs})"}
-    return {"adjusted_reason": "no news sentiment in the window" if pd.isna(row["news_score"])
-            else "too few past news days to correct"}
-
-
 def forecast_table(data, scored, config):
     """Every stock-session row with the M1-M4 predictions."""
     settings = config["model"]
     table = model.frame(data, settings["volatility_sessions"])
     table = model.walk_forward(table, settings["ridge_alpha"], settings["train_only_sessions"])
-    return model.corrections(model.add_sentiment(table, scored), settings["ridge_alpha"],
-                             settings["adjustment_cap_of_volatility"])
+    table = model.corrections(model.add_sentiment(table, scored), settings["ridge_alpha"],
+                              settings["adjustment_cap_of_volatility"])
+    return model.intervals(table)
 
 
 def predict(table, tickers):
@@ -204,8 +194,7 @@ def predict(table, tickers):
         row = table[table["ticker"] == ticker].sort_values("origin").iloc[-1]
         entry = {"origin": str(row["origin"]), "target": str(row["target"]), "status": "pending",
                  "reason": None, "model": None, "base_close": None, "predicted_close": None,
-                 "change_pct": None, "news_score": None, "adjusted_close": None,
-                 "adjusted_change_pct": None, "adjusted_model": None, "adjusted_reason": None}
+                 "change_pct": None, "low_close": None, "high_close": None, "news_score": None}
         if pd.isna(row["close"]):
             entry["reason"] = f"no close yet from the price source for {row['origin']}"
         elif pd.isna(row["m1"]):
@@ -213,7 +202,10 @@ def predict(table, tickers):
         else:
             entry.update(status="ready", model="M1 (price only)", base_close=round(float(row["close"]), 2),
                          predicted_close=round(float(row["close"] * np.exp(row["m1"])), 2),
-                         change_pct=round(float(np.expm1(row["m1"]) * 100), 6), **_adjusted(row))
+                         change_pct=round(float(np.expm1(row["m1"]) * 100), 6))
+            if pd.notna(row["lo"]):
+                entry.update(low_close=round(float(row["close"] * np.exp(row["lo"])), 2),
+                             high_close=round(float(row["close"] * np.exp(row["hi"])), 2))
         if pd.notna(row["news_score"]):
             entry["news_score"] = round(float(row["news_score"]), 3)
         out[ticker] = entry
@@ -226,11 +218,16 @@ def explain(entry, in_window):
         return f"Forecast pending: {entry['reason']}."
     tone = ("no news sentiment" if entry["news_score"] is None
             else f"news sentiment {entry['news_score']:+.2f} on a -1 to +1 scale")
-    beside = (f"No news-adjusted figure: {entry['adjusted_reason']}." if entry["adjusted_close"] is None
-              else f"With the news correction it would be {entry['adjusted_change_pct']:+.2f}%.")
+    low, high, base = entry["low_close"], entry["high_close"], entry["base_close"]
+    if low is None:
+        beside = "No range yet: too few past misses to measure one."
+    else:
+        beside = (f"The 80% range is {(low / base - 1) * 100:+.1f}% to {(high / base - 1) * 100:+.1f}%, "
+                  + ("which includes the last close, so there is no clear direction."
+                     if low <= base <= high else "which does not include the last close."))
     return (f"The forecast, from prices only, puts the {entry['target']} close {entry['change_pct']:+.2f}% "
-            f"from the {entry['origin']} close. {in_window} news items in the window, {tone}. {beside} "
-            "This is a model estimate, not a reason to trade.")
+            f"from the {entry['origin']} close. {beside} {in_window} news items in the window, {tone}; "
+            "news does not change the forecast. This is a model estimate, not a reason to trade.")
 
 
 def quoted(data, ticker, origin):
@@ -329,8 +326,8 @@ def publish(root, result, now, log):
     for s in result["stocks"]:
         by_target.setdefault(s["target"], []).append(
             {k: s[k] for k in ("ticker", "origin", "target", "status", "reason", "model",
-                               "base_close", "predicted_close", "change_pct", "news_score",
-                               "adjusted_close", "adjusted_change_pct", "adjusted_model", "adjusted_reason")})
+                               "base_close", "predicted_close", "change_pct", "low_close", "high_close",
+                               "news_score")})
     waiting = [s["ticker"] for s in result["stocks"] if s["status"] != "ready"]
     if waiting:   # a published file is never rewritten, so a pending row would stay pending
         step(log, "publish", "refused", f"not ready: {', '.join(waiting)}")
@@ -347,8 +344,10 @@ def publish(root, result, now, log):
         else:
             with path.open("x", encoding="utf-8") as out:
                 gaps = [f"{s['step']}: {s['reason']}" for s in log if s["status"] == "gap"]
-                json.dump({"published_utc": now.isoformat(timespec="seconds"), "gaps": gaps, "forecasts": rows},
-                          out, indent=1)
+                json.dump({"published_utc": now.isoformat(timespec="seconds"), "gaps": gaps,
+                           "range": {"level": model.RANGE_LEVEL,
+                                     "past_coverage": {x: p["range"] for x, p in result["comparison"].items()}},
+                           "forecasts": rows}, out, indent=1)
             step(log, "publish", "ok", f"wrote {path.name}; commit and push it")
 
 
@@ -412,8 +411,8 @@ def score(root, config, now, fetcher=prices.fetch):
                            error_bp=round(float(abs(np.log(actual / predicted)) * 1e4), 1),
                            direction_hit=bool(np.sign(predicted - base) == np.sign(actual - base)),
                            m0_error_bp=round(float(abs(np.log(actual / base)) * 1e4), 1))
-                if f.get("adjusted_close") is not None:
-                    row["adjusted_error_bp"] = round(float(abs(np.log(actual / f["adjusted_close"])) * 1e4), 1)
+                if f.get("low_close") is not None:
+                    row["in_range"] = bool(f["low_close"] <= actual <= f["high_close"])
             # a later price outage must not undo a score already taken
             rows.append(scored.get((f["ticker"], f["target"]), row) if row["status"] == "pending" else row)
     out.parent.mkdir(exist_ok=True)

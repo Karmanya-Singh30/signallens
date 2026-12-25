@@ -31,7 +31,7 @@ def test_untrusted_text_escaped_bad_links_dropped_and_pending_shown():
 
 def test_missing_data_is_said_not_shown_as_zero_and_frozen_needs_a_saved_forecast():
     ready = stock(status="ready", predicted_close=346.0, change_pct=0.41, news_score=None,
-                  adjusted_close=None, adjusted_reason="no news sentiment in the window", stated_levels=None,
+                  base_close=345.0, low_close=335.0, high_close=357.0, stated_levels=None,
                   position=None, support=330.0, resistance=350.0)
     html = page(ready)
     assert "PROVISIONAL" in html and "+0.41% up" in html and "unavailable: no social posts" in html

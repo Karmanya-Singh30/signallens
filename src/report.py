@@ -51,7 +51,15 @@ document.querySelectorAll('th button[data-sort]').forEach(function (button) {
 
 
 def _money(value, currency):
-    return f"{value:,.2f} {escape(currency)}"
+    return f"{value:,.0f} KRW" if currency == "KRW" else f"{value:,.2f} {escape(currency)}"
+
+
+def _range(s):
+    low, high = s.get("low_close"), s.get("high_close")
+    if low is None or s["status"] != "ready":
+        return "none yet"
+    clear = "" if not low <= s["base_close"] <= high else '<br><span class="soft">no clear direction</span>'
+    return f"{_money(low, s['currency'])} to {_money(high, s['currency'])}{clear}"
 
 
 def _move(pct):
@@ -83,7 +91,7 @@ def _plain_head(*names):
 def _ranked(currency, stocks, scores):
     order = sorted(stocks, key=lambda s: (s.get("change_pct") is None, -abs(s.get("change_pct") or 0)))
     scored = any(s["ticker"] in scores for s in stocks)
-    head = _plain_head("Stock", "Last close", "Forecast close")
+    head = _plain_head("Stock", "Last close", "Forecast close", "80% range")
     for key, name in (("move", "Forecast move"), ("sent", "News sentiment"), ("mentions", "News mentions")):
         head += f'<th scope="col"><button type="button" data-sort="{key}">{name}</button></th>'
     if scored:
@@ -96,7 +104,7 @@ def _ranked(currency, stocks, scores):
                  f'<span class="soft">{escape(s["ticker"])}</span>',
                  f'{_money(s["last_close"], currency)}<br><span class="soft">{escape(s["last_date"])}</span>',
                  (f'{_money(s["predicted_close"], currency)}<br>' if ready else "pending<br>")
-                 + f'<span class="soft">for {escape(s["target"])}</span>',
+                 + f'<span class="soft">for {escape(s["target"])}</span>', _range(s),
                  _move(move) if ready else "pending", _sentiment(sent), str(s["news_in_window"])]
         if scored:
             done = scores.get(s["ticker"])
@@ -154,12 +162,10 @@ def _section(s):
     if s["status"] != "ready":
         forecast = f"<p><strong>Forecast for {escape(s['target'])}: pending.</strong></p>"
     else:
-        forecast = (f"<dl><dt>Price only (headline)</dt><dd><strong>{_money(s['predicted_close'], currency)}</strong>, "
-                    f"{_move(s['change_pct'])}, for {escape(s['target'])}</dd><dt>With news</dt><dd>"
-                    + (f"{_money(s['adjusted_close'], currency)}, {_move(s['adjusted_change_pct'])}"
-                       if s.get("adjusted_close") is not None
-                       else f"none: {escape(s.get('adjusted_reason') or 'not available')}")
-                    + "</dd><dt>With social posts</dt><dd>unavailable</dd></dl>")
+        forecast = (f"<dl><dt>Forecast (price only)</dt><dd><strong>{_money(s['predicted_close'], currency)}</strong>, "
+                    f"{_move(s['change_pct'])}, for {escape(s['target'])}</dd><dt>80% range</dt><dd>{_range(s)}</dd>"
+                    f"<dt>Last close</dt><dd>{_money(s['base_close'], currency)}</dd>"
+                    "<dt>With social posts</dt><dd>unavailable</dd></dl>")
     position = s.get("position")
     levels = "".join(f"<dt>{name}</dt><dd>{_money(s[key], currency) if s.get(key) is not None else 'unavailable'}</dd>"
                      for name, key in (("Support", "support"), ("Resistance", "resistance")))
@@ -186,17 +192,11 @@ def _verdict(part):
             f"(average error {price['mae_bp']:.1f} against {last['mae_bp']:.1f} bp over {price['days']} days)")
 
 
-def _news_record(comparison):
-    """How the news-adjusted number has done so far, so it is never read as the better one."""
-    parts = []
-    for code, part in comparison.items():
-        by_model = {m["model"]: m for m in part["recent"]}
-        if "m4" in by_model:
-            days = by_model["m4"]["days"]
-            parts.append(f"{CODES.get(code, code)} {by_model['m4']['mae_bp']:.1f} bp against "
-                         f"{by_model['m1']['mae_bp']:.1f} bp for price only over {days} day{'' if days == 1 else 's'}")
-    return ("The news-adjusted figure is unproven and can move against the news score. Average miss so far: "
-            + "; ".join(parts) + ".") if parts else "The news-adjusted figure is unproven: it has no scored days yet."
+def _coverage(comparison):
+    """How often past actual moves fell inside the 80% range."""
+    parts = [f"{CODES.get(code, code)} {r['covered']} of {r['rows']} ({r['covered'] / r['rows']:.0%})"
+             for code, part in comparison.items() if (r := part.get("range")) and r["rows"]]
+    return ("Past days inside the 80% range: " + "; ".join(parts) + ".") if parts else "The 80% range has no past days to check yet."
 
 
 def _model_row(metric, same):
@@ -211,7 +211,8 @@ def _model_row(metric, same):
 def _models(comparison):
     head = _plain_head("Model", "Average error (bp)", "Right direction", "Always up / always down", "Rows", "Days")
     out = ["<h2>Model comparison</h2><p>Error is the average size of the miss in basis points of the day's return; "
-           "lower is better. M0 is the last close carried forward.</p>"]
+           "lower is better. M0 is the last close carried forward. M3 and M4 add a news correction; "
+           "they are exploratory, were worse than M1 in the sentiment test, and are not used for the forecast.</p>"]
     for code, part in comparison.items():
         name = CODES.get(code, code)
         same = {"m2": "M1", "m4": "M3"} if not part["recent_with_social"] else {}
@@ -241,9 +242,8 @@ def _tail(result):
               "and one labeller the error margin is about 10 points, so treat news sentiment as a rough signal.",
               "News was collected after the fact, so what was findable then may differ. This also applies to the "
               "sentiment test and to the days the news correction learned from.",
-              "The news correction learns from very few past days of news and often hits its size limit "
-              "(a quarter of the stock's recent daily volatility); "
-              "it follows how much news was collected as much as what it said.",
+              "The news correction (M3, M4) learns from very few past days of news and often hits its size limit "
+              "(a quarter of the stock's recent daily volatility); it is shown only in the model comparison.",
               "The price-only figure was chosen as the headline on 24 December, after seeing the first two days "
               "of the sentiment test.",
               "Korean shares go ex-dividend on 29 December; the price model does not adjust for that."]
@@ -272,9 +272,9 @@ def render(result):
             f"<h1>SignalLens: next&#8209;day close forecasts</h1>"
             f'<p class="soft">Generated {escape(result["generated"])} from {escape(result["data"])} data. '
             f'Not investment advice.</p><p class="status">{status}</p>'
-            "<p>Each forecast is the next session's close, from a price-only model. A news-adjusted figure sits "
-            "beside it in each stock's section.</p>"
-            f"<p>{escape(_news_record(result['comparison']), quote=False)}</p>"
+            "<p>Each forecast is the next session's close, from a price-only model, with an 80% range. "
+            "The range is the number to read: the point forecast moves far less than the usual miss. News does not change the forecast.</p>"
+            f"<p>{escape(_coverage(result['comparison']), quote=False)}</p>"
             f"<p>{'Social posts and news are used.' if social else 'No social source is used: sentiment is from news only.'}</p>"
             f"<p>{escape(beats, quote=False)}.</p>"
             + body + "<h2>Stocks</h2>" + "".join(_section(s) for s in stocks)

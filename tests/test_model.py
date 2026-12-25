@@ -60,3 +60,12 @@ def test_metrics_and_day_interval():
     assert np.isclose(m["mae_bp"], 50.0) and np.isclose(model.metrics(rows, "m0")["mae_bp"], 100.0)
     low, high = model.day_interval(rows, "m1")
     assert low <= -50.0 <= high
+
+
+def test_range_uses_only_past_misses_and_covers_about_its_level():
+    data = model.intervals(model.walk_forward(model.frame(make_prices(n=130)), 1.0, 30), minimum=15)
+    ranged = data.dropna(subset=["lo", "hi", "y"])
+    assert len(ranged) and (ranged["lo"] < ranged["m1"]).all()
+    assert 0.6 <= ((ranged["y"] >= ranged["lo"]) & (ranged["y"] <= ranged["hi"])).mean() <= 0.95
+    first = ranged["target"].min()
+    assert data[data["target"] <= first].dropna(subset=["lo"])["target"].min() == first   # none before enough past misses
