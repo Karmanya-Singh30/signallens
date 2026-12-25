@@ -236,8 +236,9 @@ def _tail(result):
               "collection without permission, and the one usable source found (Bluesky) looked thin and has no "
               "explicit licence for machine learning.",
               "News counts are a sample, not a total: each search returns at most 10 results.",
-              "Sentiment labels come from a small local model (qwen2.5:3b). On 30 items it matched 17 reference "
-              "labels made by an AI, not by a person.",
+              "Sentiment labels come from a small local model (qwen2.5:3b). Against 100 posts labelled by one person "
+              "it was right on 54 (macro-F1 0.39), roughly half, weakest on neutral and bearish. With 100 items "
+              "and one labeller the error margin is about 10 points, so treat news sentiment as a rough signal.",
               "News was collected after the fact, so what was findable then may differ. This also applies to the "
               "sentiment test and to the days the news correction learned from.",
               "The news correction learns from very few past days of news and often hits its size limit "
