@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -105,6 +106,9 @@ def test_publish_writes_once_and_never_after_the_open(tmp_path):
     path = root / "forecasts/2026-12-24.json"
     frozen = path.read_text(encoding="utf-8")
     one = json.loads(frozen)["forecasts"][0]
+    meta = json.loads(frozen)
+    kept = path.with_suffix(".prices.csv")
+    assert meta["prices_sha256"] == hashlib.sha256(kept.read_bytes()).hexdigest()
     assert one["model"] == "M1 (price only)" and {"low_close", "high_close", "news_score"} <= set(one) and "adjusted_close" not in one
     result = agent.run(root, CONFIG, "live", NOW, publishing=True, fetcher=keep)
     assert path.read_text(encoding="utf-8") == frozen

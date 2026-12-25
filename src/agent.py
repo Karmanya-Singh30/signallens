@@ -4,7 +4,9 @@ It picks the next step from what is available and logs each step's status, cost 
 A missing key, network or local model never stops a run: it falls back to saved data and says so.
 Reasons hold error type names only, never response bodies or keys.
 """
+import hashlib
 import json
+import shutil
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -356,7 +358,10 @@ def publish(root, result, now, log):
         else:
             with path.open("x", encoding="utf-8") as out:
                 gaps = [f"{s['step']}: {s['reason']}" for s in log if s["status"] == "gap"]
+                snapshot = root / "data/raw/prices.csv"   # kept beside the forecast: Yahoo can revise old prices
+                shutil.copyfile(snapshot, path.with_suffix(".prices.csv"))
                 json.dump({"published_utc": now.isoformat(timespec="seconds"), "gaps": gaps,
+                           "prices_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(),
                            "range": {"level": model.RANGE_LEVEL,
                                      "past_coverage": {x: p["range"] for x, p in result["comparison"].items()}},
                            "forecasts": rows}, out, indent=1)
