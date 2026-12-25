@@ -6,3 +6,4 @@ data/raw/
 data/labels/*_private*
 reports/
 results/walk_forward.csv
+data/labels/agent_labels.csv

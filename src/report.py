@@ -232,12 +232,12 @@ def _tail(result):
              else "Spending record not available in this copy of the data.")
     steps = [f"<tr>{_cells([escape(r['step']), escape(r['status']), format(r['cost_usd'], '.3f')])}"
              f'<td class="text">{escape(r["reason"])}</td></tr>' for r in result["steps"]]
-    limits = ["Social posts are not used, so their value cannot be tested: the planned stock boards do not allow "
-              "collection without permission, and the one usable source found (Bluesky) looked thin and has no "
+    limits = ["Social posts are not used, so their value cannot be tested: the planned stock boards either do not allow "
+              "collection or have terms not confirmed, and the one usable source found (Bluesky) looked thin and has no "
               "explicit licence for machine learning.",
               "News counts are a sample, not a total: each search returns at most 10 results.",
               "Sentiment labels come from a small local model (qwen2.5:3b). Against 100 posts labelled by one person "
-              "it was right on 54 (macro-F1 0.39), roughly half, weakest on neutral and bearish. With 100 items "
+              "it was right on 54 (macro-F1 0.39), roughly half. It found bearish well (25 of 26) but caught only 2 of 9 neutral and never said \"unclear\" (0 of 25 such posts), forcing a bullish or bearish label. With 100 items "
               "and one labeller the error margin is about 10 points, so treat news sentiment as a rough signal.",
               "News was collected after the fact, so what was findable then may differ. This also applies to the "
               "sentiment test and to the days the news correction learned from.",
