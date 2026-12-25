@@ -135,6 +135,10 @@ def fetch_prices(root, config, now, log, fetcher):
         saved = path if path.exists() else root / "data/demo/prices.csv"
         step(log, "prices", "gap", f"{type(error).__name__}; using saved prices")
         return read_prices(saved)
+    if "source" in data:   # a quote taken before the final bar settled is not a close: never save it
+        early = (data["source"] == "yahoo_quote") & data.apply(
+            lambda r: now < mc.close_utc(r["ticker"], r["date"]) + SETTLE, axis=1)
+        data.loc[early, ["close", "adj_close", "missing"]] = [float("nan"), float("nan"), True]
     if path.exists():
         keep_quoted(data, read_prices(path))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -240,7 +244,7 @@ def quoted(data, ticker, origin):
     if "source" not in data:
         return ""
     used = data[(data["ticker"] == ticker) & (data["date"].astype(str) == origin)]["source"]
-    return (" The last close is from Yahoo's quote data: its daily bar had none."
+    return (" The last close is from Yahoo's quote data: its daily bar had none or was unconfirmed."
             if (used == "yahoo_quote").any() else "")
 
 
@@ -371,13 +375,13 @@ def preflight(root, now, get=requests.get):
         up = False
     out = [("EXA_API_KEY in .env", has_key, "set" if has_key else "missing: news cannot be collected"),
            ("local model (ollama serve)", up, "reachable" if up else "not running: run `ollama serve`")]
-    for target in sorted({p.stem.split("-")[0] for p in (root / "forecasts").glob("*.json")}):
+    for target in sorted({p.stem.removesuffix("-late") for p in (root / "forecasts").glob("*.json")}):
         out.append((f"{target} published", True, "already frozen"))
     return out
 
 
 def run(root, config, mode, now, small=False, publishing=False,
-        collector=collect.collect, fetcher=prices.fetch, ask=sentiment.ask):
+        collector=collect.collect, fetcher=prices.fetch, ask=sentiment.ask, clock=None):
     """mode "demo" uses data/demo only and never the network; "live" refreshes everything."""
     if publishing and (mode != "live" or small):
         raise SystemExit("--publish needs a full --live run")
@@ -410,7 +414,7 @@ def run(root, config, mode, now, small=False, publishing=False,
         if list(raw.glob("exa_*.runs.jsonl")) else None,
         scores=outcomes(root))
     if publishing:
-        publish(root, result, now, log)
+        publish(root, result, clock() if clock else now, log)   # a long run must not stamp or check a stale time
     use_frozen(root, result, data)
     step(log, "report", "ok", "reports/index.html and reports/report.json")
     write_report(root, result)

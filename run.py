@@ -86,7 +86,8 @@ def main():
     elif args.export_demo:
         print(f"data/demo: {agent.export_demo(ROOT)} labelled items")
     else:
-        agent.run(ROOT, config, "live" if args.live else "demo", now, args.small, args.publish)
+        agent.run(ROOT, config, "live" if args.live else "demo", now, args.small, args.publish,
+                  clock=lambda: datetime.now(timezone.utc))
 
 
 if __name__ == "__main__":

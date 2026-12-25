@@ -59,3 +59,9 @@ def test_quote_confirms_a_zero_volume_close():
 def test_unfinished_bar_is_dropped():
     out = prices.clean(raw([("2026-12-22", 100.0), ("2026-12-23", 101.0)]), "0700.HK", utc(2026, 12, 23, 7, 59))
     assert list(out["date"]) == [date(2026, 12, 22)]
+
+
+def test_korea_is_closed_on_constitution_day_2026():
+    from src import market_calendar as mc
+    assert date(2026, 7, 17) not in mc.sessions("005930.KS", "2026-07-15", "2026-07-21")
+    assert mc.next_session("005930.KS", "2026-07-16") == date(2026, 7, 20)

@@ -211,7 +211,7 @@ def _coverage(comparison):
     """How often past actual moves fell inside the 80% range."""
     parts = [f"{CODES.get(code, code)} {r['covered']} of {r['rows']} ({r['covered'] / r['rows']:.0%})"
              for code, part in comparison.items() if (r := part.get("range")) and r["rows"]]
-    return ("Past days inside the 80% range: " + "; ".join(parts) + ".") if parts else "The 80% range has no past days to check yet."
+    return ("Stock-days inside the 80% range: " + "; ".join(parts) + ".") if parts else "The 80% range has no past days to check yet."
 
 
 def _model_row(metric, same):
@@ -227,7 +227,7 @@ def _models(comparison):
     head = _plain_head("Model", "Average error (bp)", "Right direction", "Always up / always down", "Rows", "Days")
     out = ["<h2>Model comparison</h2><p>Error is the average size of the miss in basis points of the day's return; "
            "lower is better. M0 is the last close carried forward. M3 and M4 add a news correction; "
-           "they are exploratory, were worse than M1 in the sentiment test, and are not used for the forecast.</p>"]
+           "they are exploratory, were worse than M1 in the sentiment test (only 3 days, 15 rows per market), and are not used for the forecast.</p>"]
     for code, part in comparison.items():
         name = CODES.get(code, code)
         same = {"m2": "M1", "m4": "M3"} if not part["recent_with_social"] else {}
