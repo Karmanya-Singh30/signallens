@@ -378,7 +378,8 @@ def preflight(root, now, get=requests.get):
         up = True
     except requests.RequestException:
         up = False
-    out = [("EXA_API_KEY in .env", has_key, "set" if has_key else "missing: news cannot be collected"),
+    # news does not change the forecast, so a missing key is a warning, not a failure
+    out = [("EXA_API_KEY in .env", True, "set" if has_key else "not set: saved news is used, no new news collected"),
            ("local model (ollama serve)", up, "reachable" if up else "not running: run `ollama serve`")]
     for target in sorted({p.stem.removesuffix("-late") for p in (root / "forecasts").glob("*.json")}):
         out.append((f"{target} published", True, "already frozen"))

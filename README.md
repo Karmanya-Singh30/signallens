@@ -18,4 +18,4 @@ python -m venv .venv
 .venv/Scripts/python run.py --demo
 ```
 
-The demo uses the saved data in `data/demo` and writes `reports/index.html`. A live run (`run.py --live`) needs an Exa key in `.env` (see `.env.example`) and a local Ollama with `qwen2.5:3b`.
+The demo uses the saved data in `data/demo` and writes `reports/index.html`. A live run (`run.py --live`) needs a local Ollama with `qwen2.5:3b`. Collecting new news also needs your own free Exa key in `.env` (see `.env.example`); without one the run reuses the saved news, and the price forecast is unchanged because news does not affect it. `python run.py --demo` needs no keys.

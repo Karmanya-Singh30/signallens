@@ -216,9 +216,9 @@ def test_final_bar_is_pending_until_30_minutes_after_the_close():
     assert late["status"] == "ready"
 
 
-def test_preflight_reports_missing_key_and_dead_model(tmp_path):
+def test_preflight_passes_without_a_key_but_fails_on_a_dead_model(tmp_path):
     def down(*a, **k):
         raise agent.requests.ConnectionError()
     (tmp_path / "forecasts").mkdir()
     bad = {n: ok for n, ok, _ in agent.preflight(tmp_path, None, get=down)}
-    assert not any(bad.values())
+    assert bad["EXA_API_KEY in .env"] and not bad["local model (ollama serve)"]
