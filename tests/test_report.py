@@ -1,3 +1,4 @@
+from src import report
 from src.report import render
 
 COMPARISON = {"XHKG": {"from": "2026-01-02", "to": "2026-12-23", "interval": [-1.0, 1.0], "recent": [],
@@ -40,3 +41,11 @@ def test_missing_data_is_said_not_shown_as_zero_and_frozen_needs_a_saved_forecas
     # pending stocks sort after ready ones
     both = page(stock(ticker="9988.HK", name="Alibaba"), ready)
     assert both.index("Tencent") < both.index("Alibaba")
+
+
+def test_scoreboard_counts_range_and_last_close_comparison():
+    rows = {"A": {"error_bp": 10, "m0_error_bp": 20, "in_range": True, "direction_hit": True},
+            "B": {"error_bp": 30, "m0_error_bp": 20, "in_range": False, "direction_hit": False}}
+    text = report._scoreboard(rows)
+    assert "2 stocks scored" in text and "inside the 80% range for 1" in text and "closer than the last close for 1" in text
+    assert report._scoreboard({}) == ""

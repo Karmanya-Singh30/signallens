@@ -89,9 +89,9 @@ def _plain_head(*names):
 
 
 def _ranked(currency, stocks, scores):
-    order = sorted(stocks, key=lambda s: (s.get("change_pct") is None, -abs(s.get("change_pct") or 0)))
+    order = sorted(stocks, key=lambda s: (s["status"] != "ready", -s["news_in_window"]))
     scored = any(s["ticker"] in scores for s in stocks)
-    head = _plain_head("Stock", "Last close", "Forecast close", "80% range")
+    head = _plain_head("Stock", "Last close", "Forecast close", "80% range", "Support / resistance")
     for key, name in (("move", "Forecast move"), ("sent", "News sentiment"), ("mentions", "News mentions")):
         head += f'<th scope="col"><button type="button" data-sort="{key}">{name}</button></th>'
     if scored:
@@ -105,15 +105,30 @@ def _ranked(currency, stocks, scores):
                  f'{_money(s["last_close"], currency)}<br><span class="soft">{escape(s["last_date"])}</span>',
                  (f'{_money(s["predicted_close"], currency)}<br>' if ready else "pending<br>")
                  + f'<span class="soft">for {escape(s["target"])}</span>', _range(s),
+                 " / ".join(_money(s[k], currency) if s.get(k) is not None else "n/a" for k in ("support", "resistance")),
                  _move(move) if ready else "pending", _sentiment(sent), str(s["news_in_window"])]
         if scored:
             done = scores.get(s["ticker"])
             cells.append(f'actual {_money(done["actual_close"], currency)}<br><span class="soft">'
-                         f'{escape(done["target"])}, error {done["error_bp"]:.0f} bp</span>' if done else "none yet")
+                         f'{escape(done["target"])}, error {done["error_bp"]:.0f} bp, '
+                         f'{"inside" if done.get("in_range") else "outside"} range</span>' if done else "none yet")
         attrs = "".join(f' data-{k}="{"" if v is None else v}"'
                         for k, v in (("move", move), ("sent", sent), ("mentions", s["news_in_window"])))
         rows.append(f"<tr{attrs}>{_cells(cells)}</tr>")
     return f"<h2>{EXCHANGES.get(currency, escape(currency))}</h2>" + _table(head, rows, f"{currency} stocks")
+
+
+def _scoreboard(scores):
+    """Running result of published forecasts, so the outcome is the first thing read once days are scored."""
+    rows = list(scores.values())
+    if not rows:
+        return ""
+    n = len(rows)
+    inside = sum(bool(r.get("in_range")) for r in rows)
+    closer = sum(r["error_bp"] < r["m0_error_bp"] for r in rows)
+    right = sum(bool(r.get("direction_hit")) for r in rows)
+    return (f"<h2>Scored forecasts</h2><p>{n} stocks scored (latest published forecast each): actual close inside the "
+            f"80% range for {inside}; closer than the last close for {closer}; right direction for {right}.</p>")
 
 
 def _chart(s, width=640, height=200):
@@ -244,6 +259,8 @@ def _tail(result):
               "sentiment test and to the days the news correction learned from.",
               "The news correction (M3, M4) learns from very few past days of news and often hits its size limit "
               "(a quarter of the stock's recent daily volatility); it is shown only in the model comparison.",
+              "A second, blind labeller (a Claude agent) agreed with the human labels on only 30 of 100 posts, "
+              "so the labels themselves are uncertain; sentiment is not used in the forecast.",
               "The price-only figure was chosen as the headline on 24 December, after seeing the first two days "
               "of the sentiment test.",
               "Korean shares go ex-dividend on 29 December; the price model does not adjust for that."]
@@ -263,7 +280,6 @@ def render(result):
     status = (f"Frozen: published {escape(max(frozen))}." if ready and len(frozen) == len(ready)
               else "PROVISIONAL: not frozen, numbers can still change.")
     social = any(s.get("position") is not None for s in stocks)
-    beats = "; ".join(f"{CODES.get(code, code)}: {_verdict(part)}" for code, part in result["comparison"].items())
     body = "".join(_ranked(currency, [s for s in stocks if s["currency"] == currency], result.get("scores") or {})
                    for currency in dict.fromkeys(s["currency"] for s in stocks))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
@@ -273,10 +289,10 @@ def render(result):
             f'<p class="soft">Generated {escape(result["generated"])} from {escape(result["data"])} data. '
             f'Not investment advice.</p><p class="status">{status}</p>'
             "<p>Each forecast is the next session's close, from a price-only model, with an 80% range. "
-            "The range is the number to read: the point forecast moves far less than the usual miss. News does not change the forecast.</p>"
+            "Read the range: the point forecast moves far less than the usual miss. News does not change the forecast. "
+            f"{'Social posts and news are used.' if social else 'No social source is used: sentiment is from news only.'}</p>"
             f"<p>{escape(_coverage(result['comparison']), quote=False)}</p>"
-            f"<p>{'Social posts and news are used.' if social else 'No social source is used: sentiment is from news only.'}</p>"
-            f"<p>{escape(beats, quote=False)}.</p>"
+            + _scoreboard(result.get("scores") or {})
             + body + "<h2>Stocks</h2>" + "".join(_section(s) for s in stocks)
             + _models(result["comparison"]) + _tail(result)
             + f"</main><script>{SCRIPT}</script></body></html>")
