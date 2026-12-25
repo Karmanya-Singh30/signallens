@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -200,3 +200,21 @@ def test_demo_export_keeps_listed_fields_only(tmp_path):
     agent.write_jsonl(raw / "clean/posts.jsonl", [row, row])
     with pytest.raises(SystemExit):
         agent.export_demo(tmp_path)
+
+
+def test_final_bar_is_pending_until_30_minutes_after_the_close():
+    table = pd.DataFrame([{"ticker": "0700.HK", "origin": "2026-12-24", "target": "2026-12-28",
+                           "close": 100.0, "m1": 0.01, "lo": None, "hi": None, "news_score": None}])
+    close = agent.mc.close_utc("0700.HK", "2026-12-24")
+    early = agent.predict(table, ["0700.HK"], close + timedelta(minutes=29))["0700.HK"]
+    late = agent.predict(table, ["0700.HK"], close + timedelta(minutes=30))["0700.HK"]
+    assert early["status"] == "pending" and "not settled" in early["reason"]
+    assert late["status"] == "ready"
+
+
+def test_preflight_reports_missing_key_and_dead_model(tmp_path):
+    def down(*a, **k):
+        raise agent.requests.ConnectionError()
+    (tmp_path / "forecasts").mkdir()
+    bad = {n: ok for n, ok, _ in agent.preflight(tmp_path, None, get=down)}
+    assert not any(bad.values())

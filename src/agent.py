@@ -187,7 +187,10 @@ def forecast_table(data, scored, config):
     return model.intervals(table)
 
 
-def predict(table, tickers):
+SETTLE = timedelta(minutes=30)   # the final bar of a session is not trusted until this long after the close
+
+
+def predict(table, tickers, now=None):
     """One forecast per ticker, for the session after its latest finished one."""
     out = {}
     for ticker in tickers:
@@ -195,7 +198,10 @@ def predict(table, tickers):
         entry = {"origin": str(row["origin"]), "target": str(row["target"]), "status": "pending",
                  "reason": None, "model": None, "base_close": None, "predicted_close": None,
                  "change_pct": None, "low_close": None, "high_close": None, "news_score": None}
-        if pd.isna(row["close"]):
+        settles = mc.close_utc(ticker, row["origin"]) + SETTLE
+        if now is not None and now < settles:
+            entry["reason"] = f"the {row['origin']} final bar is not settled until {settles:%H:%M} UTC"
+        elif pd.isna(row["close"]):
             entry["reason"] = f"no close yet from the price source for {row['origin']}"
         elif pd.isna(row["m1"]):
             entry["reason"] = "not enough price history"
@@ -353,6 +359,23 @@ def publish(root, result, now, log):
             step(log, "publish", "ok", f"wrote {path.name}; commit and push it")
 
 
+def preflight(root, now, get=requests.get):
+    """Checks to pass before a live run or a publish: (name, ok, detail). Never prints a key."""
+    env = root / ".env"
+    has_key = env.exists() and any(l.startswith("EXA_API_KEY=") and l.split("=", 1)[1].strip()
+                                   for l in env.read_text(encoding="utf-8-sig").splitlines())
+    try:
+        get(sentiment.OLLAMA.replace("/api/chat", "/api/tags"), timeout=5).raise_for_status()
+        up = True
+    except requests.RequestException:
+        up = False
+    out = [("EXA_API_KEY in .env", has_key, "set" if has_key else "missing: news cannot be collected"),
+           ("local model (ollama serve)", up, "reachable" if up else "not running: run `ollama serve`")]
+    for target in sorted({p.stem.split("-")[0] for p in (root / "forecasts").glob("*.json")}):
+        out.append((f"{target} published", True, "already frozen"))
+    return out
+
+
 def run(root, config, mode, now, small=False, publishing=False,
         collector=collect.collect, fetcher=prices.fetch, ask=sentiment.ask):
     """mode "demo" uses data/demo only and never the network; "live" refreshes everything."""
@@ -370,7 +393,7 @@ def run(root, config, mode, now, small=False, publishing=False,
         data = fetch_prices(root, config, now, log, fetcher)
         posts, scored = clean_and_score(root, config, log, ask)
     table = forecast_table(data, scored, config)
-    forecasts = predict(table, tickers)
+    forecasts = predict(table, tickers, now)
     pending = sum(f["status"] != "ready" for f in forecasts.values())
     step(log, "predict", "gap" if pending else "ok", f"{len(forecasts) - pending} ready, {pending} pending")
     result = build_report(data, scored, posts, config, tickers, forecasts, log, now, mode)

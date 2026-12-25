@@ -67,7 +67,7 @@ def show(m):
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
-    for flag in ("--demo", "--validate", "--live", "--score", "--export-demo"):
+    for flag in ("--demo", "--validate", "--live", "--score", "--export-demo", "--preflight"):
         mode.add_argument(flag, action="store_true")
     parser.add_argument("--small", action="store_true")
     parser.add_argument("--publish", action="store_true")
@@ -78,6 +78,11 @@ def main():
         validate(config, now)
     elif args.score:
         agent.score(ROOT, config, now)
+    elif args.preflight:
+        checks = agent.preflight(ROOT, now)
+        for name, ok, detail in checks:
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: {detail}")
+        raise SystemExit(0 if all(ok for _, ok, _ in checks) else 1)
     elif args.export_demo:
         print(f"data/demo: {agent.export_demo(ROOT)} labelled items")
     else:
