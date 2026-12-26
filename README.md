@@ -6,7 +6,7 @@ Each forecast is the next session's close from a price-only ridge model, with an
 
 Limits, in short: the point forecast moves 0.02-0.30% while the usual miss is about 2% (Hong Kong) and 3.3% (Korea), so read the range, not the point. The price model is not better than "tomorrow equals today": no better on direction and, in Korea, slightly worse on error. Sentiment labels agree with the human labels on 54 of 100 posts, and a second blind labeller agreed on only 30. Nothing here is investment advice.
 
-Forecasts are frozen in `forecasts/` before the market opens on the day they predict (none are published yet), and scored afterwards with `run.py --score`. The full report (`reports/index.html`, built by `run.py`) lists every limit.
+Forecasts are frozen in `forecasts/` before the market opens on the day they predict (first one: 28 Dec 2026), and scored afterwards with `run.py --score`. The full report (`reports/index.html`, built by `run.py`) lists every limit.
 
 ## Run
 

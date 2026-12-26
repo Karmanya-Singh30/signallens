@@ -1,0 +1,2 @@
+# keep forecast bytes exact so each prices_sha256 still matches after a clone
+forecasts/* -text
