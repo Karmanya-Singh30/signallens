@@ -61,7 +61,7 @@ and the price forecast is the same.
 | Command | What it does |
 |---|---|
 | `run.py --demo` | Builds the report from saved data |
-| `run.py --validate` | Prints the model errors and row counts below |
+| `run.py --validate` | Prints the errors, directions and row counts below |
 | `run.py --live` | Refreshes news, prices and sentiment, then builds the report |
 | `run.py --live --publish` | Also freezes the forecasts in `forecasts/` |
 | `run.py --score` | Compares frozen forecasts with actual closes |
@@ -69,7 +69,8 @@ and the price forecast is the same.
 
 ## Measured results
 
-Walk-forward test: each day is forecast using only earlier days. Reproduce it with `run.py --validate`.
+Walk-forward test: each day is forecast using only earlier days. Reproduce it with
+`run.py --validate`; the report shows the range counts. Figures use prices up to 24 December 2026.
 
 | Market | Test days | Stock-days | Average miss, "same as today" | Average miss, this model | Direction right | Inside the 80% range |
 |---|---|---|---|---|---|---|
@@ -86,11 +87,20 @@ Walk-forward test: each day is forecast using only earlier days. Reproduce it wi
 
 The first frozen forecast is for 28 December 2026. Its scores are not in yet.
 
+## Has it been tried?
+
+- On 27 December 2026 a fresh clone was installed on Windows with Python 3.12. `--demo` and `--validate` both
+  ran without keys and gave the figures above.
+- All 56 tests pass on the same machine.
+
+**Not tried:** macOS, Linux, other Python versions, or a live run by anyone but the author.
+
 ## Limits
 
 - **No social media.** None of the stock forums checked clearly allowed automated collection. Bluesky had no
-  stated restriction, but too few relevant posts and no explicit licence for machine learning. So sentiment
-  comes from news only. Notes on each site are in [docs/sources.md](docs/sources.md).
+  stated restriction, but no explicit licence for machine learning either, and a small test for one Hong Kong
+  stock found little about its share price. Korean posts there were not properly tested. So sentiment comes
+  from news only. Notes on each site are in [docs/sources.md](docs/sources.md).
 - **The point forecast barely moves.** For 28 December it is 0.02% to 0.23% away from the last close,
   against a usual miss of 2% to 3%.
 - **Sentiment labels are weak.** The local model matched one person's labels on 54 of 100 posts. A second
