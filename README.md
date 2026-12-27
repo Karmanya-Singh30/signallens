@@ -1,21 +1,117 @@
 # SignalLens
 
-Next-trading-day close forecasts for five Hong Kong and five Korean stocks, using price history and news. No social source is used.
+**Next-trading-day close forecasts for ten Hong Kong and Korean stocks, frozen before the market opens and scored after it closes.**
 
-Each forecast is the next session's close from a price-only ridge model, with an 80% range built from the model's own past misses. News sentiment is shown but does not change the forecast: the news-adjusted variants did worse in testing and are kept only in the model comparison.
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![Tests](https://img.shields.io/badge/tests-56_passing-brightgreen)
+![Demo](https://img.shields.io/badge/demo-no_keys_needed-lightgrey)
 
-Limits, in short: the point forecast moves 0.02-0.30% while the usual miss is about 2% (Hong Kong) and 3.3% (Korea), so read the range, not the point. The price model is not better than "tomorrow equals today": no better on direction and, in Korea, slightly worse on error. Sentiment labels agree with the human labels on 54 of 100 posts, and a second blind labeller agreed on only 30. Nothing here is investment advice.
+SignalLens collects news and prices, labels each news item bullish, bearish, neutral or unclear with a
+small local model, and forecasts the next close with an 80% range. The forecast itself uses prices only.
+News sentiment is shown beside it but does not change it, because the versions that used news did worse
+in a small test.
 
-Forecasts are frozen in `forecasts/` before the market opens on the day they predict (first one: 28 Dec 2026), and scored afterwards with `run.py --score`. The full report (`reports/index.html`, built by `run.py`) lists every limit.
+**[First frozen forecast](forecasts/2026-12-28.json)** · **[Source terms checked](docs/sources.md)** · **[Stocks and settings](config.yaml)**
 
-## Run
+![The SignalLens report: last close, forecast close, 80% range, support and resistance, and news sentiment per stock](docs/images/report.png)
 
-Needs Python 3.12.
+> **Assessment prototype, not investment advice.** In testing, the price model did not beat simply
+> assuming "tomorrow's close equals today's". Read the range, not the point forecast.
+
+## Try it
+
+You need Python 3.12. The demo runs on saved data, with no keys and no network.
+
+Windows:
 
 ```
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python run.py --demo
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python run.py --demo
 ```
 
-The demo uses the saved data in `data/demo` and writes `reports/index.html`. A live run (`run.py --live`) needs a local Ollama with `qwen2.5:3b`. Collecting new news also needs your own free Exa key in `.env` (see `.env.example`); without one the run reuses the saved news, and the price forecast is unchanged because news does not affect it. `python run.py --demo` needs no keys.
+macOS or Linux:
+
+```
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run.py --demo
+```
+
+Then open `reports/index.html`.
+
+A live run also needs [Ollama](https://ollama.com) running locally with `qwen2.5:3b`. Collecting new news
+needs your own free Exa key in `.env` (see `.env.example`). Without a key, the run reuses the saved news,
+and the price forecast is the same.
+
+## What it does
+
+| Step | How |
+|---|---|
+| Collects news | Exa search, one request per stock, day and query, with a spending cap |
+| Collects prices | Yahoo Finance daily bars, checked against each exchange's calendar |
+| Labels sentiment | `qwen2.5:3b` running locally; no news text goes to a paid model |
+| Forecasts the close | Ridge regression on past returns, one model per market |
+| Sets the 80% range | From the model's own past misses |
+| Freezes the forecast | Refuses to publish once that market has opened, and never overwrites a published file |
+| Scores it | Compares each frozen forecast with the actual close |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `run.py --demo` | Builds the report from saved data |
+| `run.py --validate` | Prints the model errors and row counts below |
+| `run.py --live` | Refreshes news, prices and sentiment, then builds the report |
+| `run.py --live --publish` | Also freezes the forecasts in `forecasts/` |
+| `run.py --score` | Compares frozen forecasts with actual closes |
+| `run.py --preflight` | Checks the setup before a live run |
+
+## Measured results
+
+Walk-forward test: each day is forecast using only earlier days. Reproduce it with `run.py --validate`.
+
+| Market | Test days | Stock-days | Average miss, "same as today" | Average miss, this model | Direction right | Inside the 80% range |
+|---|---|---|---|---|---|---|
+| Hong Kong | 227 (26 Jan to 24 Dec 2026) | 1135 | 2.03% | 2.04% | 593 (52%) | 905 of 1105 (82%) |
+| Korea | 216 (6 Feb to 24 Dec 2026) | 1080 | 3.25% | 3.31% | 527 (49%) | 845 of 1050 (80%) |
+
+- **Hong Kong:** no measurable difference from "same as today". Getting the direction right 593 times is not a
+  win: always guessing "down" would have been right 648 times.
+- **Korea:** slightly worse than "same as today", and no better on direction: always guessing "down" would
+  have been right 531 times.
+- **The 80% range** held about as often as it should.
+- **News sentiment:** tested on only 3 days per market (15 stock-days each), where adding news made the
+  average miss larger in both. That is far too little data to settle the question.
+
+The first frozen forecast is for 28 December 2026. Its scores are not in yet.
+
+## Limits
+
+- **No social media.** None of the stock forums checked clearly allowed automated collection. Bluesky had no
+  stated restriction, but too few relevant posts and no explicit licence for machine learning. So sentiment
+  comes from news only. Notes on each site are in [docs/sources.md](docs/sources.md).
+- **The point forecast barely moves.** For 28 December it is 0.02% to 0.23% away from the last close,
+  against a usual miss of 2% to 3%.
+- **Sentiment labels are weak.** The local model matched one person's labels on 54 of 100 posts. A second
+  labeller, an AI agent that could not see the first labels, matched that person on only 30.
+- **News counts are a sample.** Each search returns at most 10 results, and the news for past days was
+  collected afterwards.
+- **Korean shares go ex-dividend on 29 December.** The model does not adjust for it.
+
+The report lists every limit.
+
+## Project layout
+
+| Path | What is there |
+|---|---|
+| `run.py` | The commands above |
+| `src/` | Collecting, cleaning, sentiment, model, price levels and report |
+| `forecasts/` | Frozen forecasts, each with the exact prices it used and their SHA-256 |
+| `data/demo/` | Saved prices and labels for the demo; no article text |
+| `docs/sources.md` | What each site's terms say about automated collection |
+| `tests/` | 56 tests, including checks that the model never sees future data |
+
+## Author
+
+Karmanya Singh ([Karmanya-Singh30](https://github.com/Karmanya-Singh30))
