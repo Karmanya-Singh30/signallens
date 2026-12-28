@@ -85,7 +85,17 @@ Walk-forward test: each day is forecast using only earlier days. Reproduce it wi
 - **News sentiment:** tested on only 3 days per market (15 stock-days each), where adding news made the
   average miss larger in both. That is far too little data to settle the question.
 
-The first frozen forecast is for 28 December 2026. Its scores are not in yet.
+### First frozen forecasts, 28 December 2026
+
+Frozen on 26 December and scored after both markets closed on 28 December ([scores](results/scores.json)).
+
+| Stocks | Average miss, "same as today" | Average miss, this model | Direction right | Inside the 80% range |
+|---|---|---|---|---|
+| 10 | 3.08% | 3.00% | 8 of 10 | 8 of 10 |
+
+All ten fell that day and the model pointed down for most of them, so one day like this does not show skill.
+
+The [forecasts for 29 December](forecasts/2026-12-29.json) are frozen and not yet scored.
 
 ## Has it been tried?
 

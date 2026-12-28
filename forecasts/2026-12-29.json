@@ -1,0 +1,162 @@
+{
+ "published_utc": "2026-12-28T18:10:44+00:00",
+ "gaps": [],
+ "prices_sha256": "58b47d7d804a4c26f27bb7d44930460e50774f3445b0a89b45bc33d4360710a9",
+ "range": {
+  "level": 0.8,
+  "past_coverage": {
+   "XHKG": {
+    "level": 0.8,
+    "rows": 1100,
+    "covered": 908
+   },
+   "XKRX": {
+    "level": 0.8,
+    "rows": 1040,
+    "covered": 840
+   }
+  }
+ },
+ "forecasts": [
+  {
+   "ticker": "0700.HK",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 351.8,
+   "predicted_close": 351.18,
+   "change_pct": -0.176467,
+   "low_close": 342.69,
+   "high_close": 359.88,
+   "news_score": 0.148
+  },
+  {
+   "ticker": "9988.HK",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 81.2,
+   "predicted_close": 81.08,
+   "change_pct": -0.147997,
+   "low_close": 79.15,
+   "high_close": 83.06,
+   "news_score": 0.132
+  },
+  {
+   "ticker": "3690.HK",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 69.8,
+   "predicted_close": 69.77,
+   "change_pct": -0.036502,
+   "low_close": 67.52,
+   "high_close": 72.11,
+   "news_score": 0.324
+  },
+  {
+   "ticker": "1810.HK",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 23.94,
+   "predicted_close": 23.94,
+   "change_pct": 0.015908,
+   "low_close": 23.18,
+   "high_close": 24.73,
+   "news_score": 0.703
+  },
+  {
+   "ticker": "1211.HK",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 55.0,
+   "predicted_close": 55.05,
+   "change_pct": 0.082259,
+   "low_close": 52.95,
+   "high_close": 57.22,
+   "news_score": 0.596
+  },
+  {
+   "ticker": "005930.KS",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 178700.0,
+   "predicted_close": 179131.14,
+   "change_pct": 0.241262,
+   "low_close": 171859.73,
+   "high_close": 186710.2,
+   "news_score": 0.276
+  },
+  {
+   "ticker": "000660.KS",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 1134000.0,
+   "predicted_close": 1138848.82,
+   "change_pct": 0.427586,
+   "low_close": 1077618.41,
+   "high_close": 1203558.36,
+   "news_score": 0.22
+  },
+  {
+   "ticker": "035420.KS",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 154600.0,
+   "predicted_close": 154898.88,
+   "change_pct": 0.193324,
+   "low_close": 150563.82,
+   "high_close": 159358.76,
+   "news_score": 0.074
+  },
+  {
+   "ticker": "005380.KS",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 311000.0,
+   "predicted_close": 310399.75,
+   "change_pct": -0.193007,
+   "low_close": 295381.92,
+   "high_close": 326181.11,
+   "news_score": 0.262
+  },
+  {
+   "ticker": "035720.KS",
+   "origin": "2026-12-28",
+   "target": "2026-12-29",
+   "status": "ready",
+   "reason": null,
+   "model": "M1 (price only)",
+   "base_close": 30750.0,
+   "predicted_close": 30812.82,
+   "change_pct": 0.204307,
+   "low_close": 29759.74,
+   "high_close": 31903.18,
+   "news_score": 0.269
+  }
+ ]
+}
